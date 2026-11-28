@@ -52,7 +52,7 @@ impl Ticket {
     /// bind `destination_hash` to its sender before storing the learned ticket.
     pub fn decode_field(destination_hash: [u8; 16], encoded: &[u8], now: f64) -> Option<Self> {
         let mut cursor = std::io::Cursor::new(encoded);
-        let value = rmpv::decode::read_value(&mut cursor).ok()?;
+        let value = crate::read_value(&mut cursor).ok()?;
         if cursor.position() != encoded.len() as u64 {
             return None;
         }

@@ -130,7 +130,7 @@ pub enum OfferResponse {
 
 impl OfferResponse {
     pub fn from_msgpack(data: &[u8]) -> Self {
-        let value: rmpv::Value = match rmpv::decode::read_value(&mut &data[..]) {
+        let value: rmpv::Value = match crate::read_value(&mut &data[..]) {
             Ok(v) => v,
             Err(_) => return OfferResponse::Unknown,
         };
@@ -497,6 +497,31 @@ mod tests {
 
         session.process_get(&get);
         assert_eq!(session.wanted_ids.len(), 1);
+    }
+
+    #[test]
+    fn offer_response_refuses_deep_nesting_within_a_small_stack() {
+        let nested = |levels: usize| {
+            let mut data = vec![0x91; levels];
+            data.push(0xc0);
+            data
+        };
+        assert_eq!(
+            OfferResponse::from_msgpack(&nested(63)),
+            OfferResponse::HaveAll
+        );
+        assert_eq!(
+            OfferResponse::from_msgpack(&nested(64)),
+            OfferResponse::Unknown
+        );
+        let deep = nested(100_000);
+        let response = std::thread::Builder::new()
+            .stack_size(1024 * 1024)
+            .spawn(move || OfferResponse::from_msgpack(&deep))
+            .unwrap()
+            .join()
+            .unwrap();
+        assert_eq!(response, OfferResponse::Unknown);
     }
 
     #[test]

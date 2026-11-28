@@ -115,3 +115,13 @@ pub(crate) fn encode_value(value: &rmpv::Value) -> Vec<u8> {
     rmpv::encode::write_value(&mut buf, value).expect("internal: Vec<u8> write is infallible");
     buf
 }
+
+/// rmpv spends two depth units per container level, so this admits the 63
+/// nested containers the message decoder does. rmpv's default (1024) needs
+/// over 2 MiB of stack in an unoptimised build.
+const MAX_DECODE_DEPTH: usize = 128;
+
+/// `rmpv::decode::read_value` for peer-supplied bytes, refusing deep nesting.
+pub(crate) fn read_value<R: std::io::Read>(rd: &mut R) -> Result<rmpv::Value, rmpv::decode::Error> {
+    rmpv::decode::read_value_with_max_depth(rd, MAX_DECODE_DEPTH)
+}

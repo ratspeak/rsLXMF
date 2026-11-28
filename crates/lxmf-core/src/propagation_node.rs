@@ -100,7 +100,7 @@ fn parse_get_request(mut input: &[u8]) -> Option<BorrowedGetRequest<'_>> {
         ) {
             return None;
         }
-        let value = rmpv::decode::read_value(&mut input).ok()?;
+        let value = crate::read_value(&mut input).ok()?;
         let kb = value
             .as_f64()
             .or_else(|| value.as_u64().map(|v| v as f64))
