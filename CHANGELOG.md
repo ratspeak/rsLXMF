@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- A split Resource arriving on a reusable Direct link is dropped once its segments pass its advertised size, so a peer can't advertise a few bytes and send gigabytes.
+- MessagePack from propagation nodes, peers, and Direct links is decoded at most 63 containers deep, as messages already are, instead of rmpv's 512, which overflowed the stack of a debug build.
+
 ## 1.5.1 - 2026-11-18
 
 - **Follows Python LXMF 1.3.1** with Reticulum 1.6.1 (rsReticulum 1.5.1), and reports LXMF 1.3.1, propagation-node announces included.
