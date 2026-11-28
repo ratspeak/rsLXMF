@@ -289,9 +289,17 @@ mod tests {
     fn fractional_cost_generates_and_validates() {
         let id = sha256(b"fractional");
         let (stamp, value) = found(&id, 4.5, 10);
+        let workblock = stamp_workblock(&id, 10);
         assert!(value >= 4.5);
+        assert_eq!(value, stamp_value(&workblock, &stamp));
         assert!(validate_stamp(&id, &stamp, 4.5, 10));
-        assert!(!validate_stamp(&id, &stamp, value + 1.0 / 256.0, 10));
+        let above = value + 1.0 / 256.0;
+        assert!(!stamp_valid(&stamp, above, &workblock));
+        // Above its expanded value, only the non-expanded form can still pass.
+        assert_eq!(
+            validate_stamp(&id, &stamp, above, 10),
+            stamp_valid(&stamp, above, &id)
+        );
     }
 
     #[test]
@@ -303,13 +311,16 @@ mod tests {
     fn peering_key_validates_at_its_value() {
         let peering_id = [0xAA; 32];
         let (key, value) = found(&peering_id, 3.25, STAMP_WORKBLOCK_EXPAND_ROUNDS_PEERING);
+        let workblock = stamp_workblock(&peering_id, STAMP_WORKBLOCK_EXPAND_ROUNDS_PEERING);
         assert!(validate_peering_key(&peering_id, &key, 3.25));
         assert!(validate_peering_key(&peering_id, &key, value));
-        assert!(!validate_peering_key(
-            &peering_id,
-            &key,
-            value + 1.0 / 256.0
-        ));
+        let above = value + 1.0 / 256.0;
+        assert!(!stamp_valid(&key, above, &workblock));
+        // Above its expanded value, only the non-expanded form can still pass.
+        assert_eq!(
+            validate_peering_key(&peering_id, &key, above),
+            stamp_valid(&key, above, &peering_id)
+        );
         assert!(validate_peering_key(&peering_id, &[0xFF; 32], 0.0));
     }
 
