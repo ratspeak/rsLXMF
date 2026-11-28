@@ -2737,7 +2737,10 @@ impl LinkDeliveryManager {
             delivery
                 .inbound_split_resources
                 .entry(adv.original_hash)
-                .or_insert_with(|| MultiSegmentInbound::new(adv.total_segments, adv.original_hash));
+                .or_insert_with(|| {
+                    MultiSegmentInbound::new(adv.total_segments, adv.original_hash)
+                        .with_size_bound(adv.data_size)
+                });
             delivery.inbound_segment_routing.insert(
                 adv.resource_hash,
                 InboundSegmentRoute {
@@ -2879,19 +2882,34 @@ impl LinkDeliveryManager {
             .get(&resource_hash)
             .copied()
         {
+            let mut overflow = false;
             let assembled_payload = delivery
                 .inbound_split_resources
                 .get_mut(&route.original_hash)
                 .and_then(|coordinator| {
-                    coordinator
+                    if coordinator
                         .set_segment_data(route.segment_index, assembled)
-                        .ok()?;
+                        .is_err()
+                    {
+                        overflow = true;
+                        return None;
+                    }
                     if coordinator.is_complete() {
                         coordinator.reassemble().ok()
                     } else {
                         None
                     }
                 });
+            // Segments past the advertised data size end the whole transfer.
+            if overflow {
+                let resource_id = drop_inbound_resource(delivery, resource_hash);
+                notify_inbound_resource_concluded(
+                    concluded_handler.as_ref(),
+                    *link_id,
+                    resource_id,
+                );
+                return false;
+            }
             delivery.link.untrack_resource(&resource_hash);
             delivery.inbound_resources.remove(&resource_hash);
             delivery.inbound_segment_routing.remove(&resource_hash);
@@ -9793,6 +9811,119 @@ mod tests {
         assert_eq!(admissions.load(Ordering::Relaxed), count);
         assert_eq!(conclusions.load(Ordering::Relaxed), 1);
         assert_eq!(handoffs.load(Ordering::Relaxed), usize::from(owned));
+    }
+
+    #[test]
+    fn reverse_split_resource_past_advertised_size_is_dropped() {
+        let (tx, mut rx) = mpsc::channel(512);
+        let (inbound_tx, mut inbound_rx) = mpsc::unbounded_channel();
+        let mut mgr = LinkDeliveryManager::new(tx, None, None);
+        mgr.set_inbound_packet_sender(inbound_tx);
+        mgr.set_inbound_resource_accept_handler(|_, _| true);
+        let conclusions = Arc::new(AtomicUsize::new(0));
+        let conclusion_counter = Arc::clone(&conclusions);
+        mgr.set_inbound_resource_concluded_handler(move |_, _| {
+            conclusion_counter.fetch_add(1, Ordering::Relaxed);
+        });
+        let responder_key = Ed25519PrivateKey::generate();
+        let sign_key = Ed25519PrivateKey::generate();
+        let dest_hash = [0xE6; 16];
+        let msg = crate::message::LxMessageDraft::new(
+            [0xAA; 16],
+            [0xBB; 16],
+            "Initial",
+            "establish reusable link",
+            crate::constants::DeliveryMethod::Direct,
+        )
+        .unwrap();
+        let msg = msg.sign(&sign_key).unwrap().finalize(None).unwrap();
+        let (link_id, responder_link) =
+            establish_active_delivery(&mut mgr, &mut rx, msg, &responder_key, dest_hash);
+        assert!(mgr.tick().is_empty());
+        complete_next_link_packet(&mut mgr, &mut rx, link_id, &responder_link, &responder_key);
+        let _ = mgr.tick();
+        while rx.try_recv().is_ok() {}
+
+        // The peer advertises one byte across many segments, then sends a
+        // full segment.
+        let logical_id = [0x73; 32];
+        let (mut transfer, _) = build_resource_transfer(
+            &responder_link,
+            vec![0x5A; 2_048],
+            false,
+            false,
+            Duration::from_millis(25),
+        )
+        .unwrap();
+        transfer.resource.flags.split = true;
+        transfer.resource.original_hash = Some(logical_id);
+        transfer.resource.advertisement_data_size = 1;
+        transfer.resource.segment_index = 1;
+        transfer.resource.total_segments = 10_000;
+        let TransferAction::SendAdvertisement(advertisement) = transfer.tick() else {
+            unreachable!();
+        };
+        let encrypted = responder_link.encrypt(&advertisement).unwrap();
+        mgr.event_tx
+            .try_send(DestinationEvent::InboundPacket {
+                interface_owner: None,
+                raw: link_data_packet(
+                    link_id,
+                    rns_wire::context::PacketContext::ResourceAdv,
+                    &encrypted,
+                ),
+                interface_id: 0,
+                metrics: Default::default(),
+            })
+            .unwrap();
+        mgr.drain_events(&HashMap::new());
+        assert!(
+            mgr.pending[&link_id]
+                .inbound_split_resources
+                .contains_key(&logical_id)
+        );
+
+        for _ in 0..128 {
+            let raw = match rx.try_recv() {
+                Ok(TransportMessage::Outbound(request)) => request.raw.to_vec(),
+                Ok(TransportMessage::SendLinkEndpoint {
+                    request, result_tx, ..
+                }) => {
+                    let _ = result_tx.send(LinkEndpointSendResult::Sent);
+                    request.raw.to_vec()
+                }
+                Ok(_) => continue,
+                Err(_) => break,
+            };
+            let (header, offset) = rns_wire::header::PacketHeader::unpack(&raw).unwrap();
+            if header.context == rns_wire::context::PacketContext::ResourceReq {
+                let request = responder_link.decrypt(&raw[offset..]).unwrap();
+                for action in transfer.handle_request(&request) {
+                    if let TransferAction::SendPart(_, part) = action {
+                        mgr.event_tx
+                            .try_send(DestinationEvent::InboundPacket {
+                                interface_owner: None,
+                                raw: link_data_packet(
+                                    link_id,
+                                    rns_wire::context::PacketContext::Resource,
+                                    &part,
+                                ),
+                                interface_id: 0,
+                                metrics: Default::default(),
+                            })
+                            .unwrap();
+                    }
+                }
+                mgr.drain_events(&HashMap::new());
+            }
+        }
+
+        let delivery = &mgr.pending[&link_id];
+        assert!(delivery.inbound_split_resources.is_empty());
+        assert!(delivery.inbound_resource_lifecycles.is_empty());
+        assert!(delivery.inbound_resources.is_empty());
+        assert_eq!(conclusions.load(Ordering::Relaxed), 1);
+        assert!(inbound_rx.try_recv().is_err());
     }
 
     #[test]
