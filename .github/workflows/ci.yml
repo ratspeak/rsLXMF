@@ -10,7 +10,7 @@ permissions:
   contents: read
 
 env:
-  RSLXMF_RSRETICULUM_COMMIT: 9d54d8b3b1566775a789b5db5f6c433976089377
+  RSLXMF_RSRETICULUM_COMMIT: 392dda9d2263cb113c434cb2415ae374a037303f
 
 jobs:
   api-compat:
