@@ -2524,7 +2524,7 @@ impl LinkDeliveryManager {
         // the upload settled has nothing to reject.
         if delivery.propagation_upload && !delivery.message.is_released() {
             let mut input = plaintext.as_slice();
-            let rejection = rmpv::decode::read_value(&mut input).ok();
+            let rejection = crate::read_value(&mut input).ok();
             if input.is_empty()
                 && matches!(rejection, Some(rmpv::Value::Array(ref a)) if a.first().and_then(rmpv::Value::as_u64) == Some(245))
             {

@@ -1707,7 +1707,7 @@ impl PropagationClient {
 
         let mut resource_hash = [0u8; 32];
         resource_hash.copy_from_slice(&plaintext[..32]);
-        let value = match rmpv::decode::read_value(&mut &plaintext[32..]) {
+        let value = match crate::read_value(&mut &plaintext[32..]) {
             Ok(v) => v,
             Err(_) => return,
         };
@@ -2266,7 +2266,7 @@ impl PropagationClient {
     #[cfg(test)]
     fn decode_response_value(data: &[u8]) -> Result<rmpv::Value, ()> {
         let mut remaining = data;
-        let value = rmpv::decode::read_value(&mut remaining).map_err(|_| ())?;
+        let value = crate::read_value(&mut remaining).map_err(|_| ())?;
         if !remaining.is_empty() {
             return Err(());
         }
