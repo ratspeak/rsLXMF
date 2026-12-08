@@ -456,6 +456,16 @@ impl LxmPeer {
         let mut unhandled: Vec<Vec<u8>> =
             self.unhandled_messages.iter().map(|h| h.to_vec()).collect();
         unhandled.sort();
+        self.stored_bytes(handled, unhandled)
+    }
+
+    /// Serialize peer state without its message sets, which `peers.db`
+    /// keeps per message.
+    pub(crate) fn to_record_bytes(&self) -> Vec<u8> {
+        self.stored_bytes(Vec::new(), Vec::new())
+    }
+
+    fn stored_bytes(&self, handled: Vec<Vec<u8>>, unhandled: Vec<Vec<u8>>) -> Vec<u8> {
         let data = StoredPeerV2 {
             version: STORED_PEER_VERSION,
             destination_hash: self.destination_hash.to_vec(),

@@ -1437,6 +1437,31 @@ pub fn lxmf_core::peer::OutboundOfferPolicy::unrestricted([u8; 16]) -> Self
 impl core::convert::From<&lxmf_core::peer::LxmPeer> for lxmf_core::peer::OutboundOfferPolicy
 pub fn lxmf_core::peer::OutboundOfferPolicy::from(&lxmf_core::peer::LxmPeer) -> Self
 pub fn lxmf_core::peer::select_sync_peer(&[&lxmf_core::peer::LxmPeer], f64) -> core::option::Option<usize>
+pub mod lxmf_core::peer_store
+#[non_exhaustive] pub enum lxmf_core::peer_store::PeerStoreError
+pub lxmf_core::peer_store::PeerStoreError::NewerVersion
+pub lxmf_core::peer_store::PeerStoreError::NewerVersion::found: i64
+pub lxmf_core::peer_store::PeerStoreError::NewerVersion::supported: i64
+pub lxmf_core::peer_store::PeerStoreError::Open(alloc::string::String)
+pub lxmf_core::peer_store::PeerStoreError::Operation(alloc::string::String)
+pub struct lxmf_core::peer_store::PeerStore
+impl lxmf_core::peer_store::PeerStore
+pub fn lxmf_core::peer_store::PeerStore::commit(&mut self, lxmf_core::peer_store::PeerStoreBatch) -> core::result::Result<(), lxmf_core::peer_store::PeerStoreError>
+pub fn lxmf_core::peer_store::PeerStore::open(&std::path::Path) -> core::result::Result<Self, lxmf_core::peer_store::PeerStoreError>
+pub fn lxmf_core::peer_store::PeerStore::peers(&self) -> core::result::Result<alloc::vec::Vec<lxmf_core::peer::LxmPeer>, lxmf_core::peer_store::PeerStoreError>
+impl core::fmt::Debug for lxmf_core::peer_store::PeerStore
+pub fn lxmf_core::peer_store::PeerStore::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+pub struct lxmf_core::peer_store::PeerStoreBatch
+impl lxmf_core::peer_store::PeerStoreBatch
+pub fn lxmf_core::peer_store::PeerStoreBatch::complete_at(&mut self, f64)
+pub fn lxmf_core::peer_store::PeerStoreBatch::is_empty(&self) -> bool
+pub fn lxmf_core::peer_store::PeerStoreBatch::new() -> Self
+pub fn lxmf_core::peer_store::PeerStoreBatch::put_message<'a>(&mut self, lxmf_core::types::PropagationTransientId, impl core::iter::traits::collect::IntoIterator<Item = &'a lxmf_core::peer::LxmPeer>)
+pub fn lxmf_core::peer_store::PeerStoreBatch::put_peer(&mut self, &lxmf_core::peer::LxmPeer)
+pub fn lxmf_core::peer_store::PeerStoreBatch::remove_message(&mut self, lxmf_core::types::PropagationTransientId)
+pub fn lxmf_core::peer_store::PeerStoreBatch::remove_peer(&mut self, [u8; 16])
+pub fn lxmf_core::peer_store::PeerStoreBatch::replace_peer(&mut self, &lxmf_core::peer::LxmPeer)
+pub const lxmf_core::peer_store::FILE_NAME: &str
 pub mod lxmf_core::persist
 pub struct lxmf_core::persist::PersistedNodeStats
 pub lxmf_core::persist::PersistedNodeStats::client_propagation_messages_received: u64
@@ -1755,6 +1780,7 @@ pub fn lxmf_core::propagation_node::PropagationNode::handle_offer_request(&mut s
 pub fn lxmf_core::propagation_node::PropagationNode::ignore_destination(&mut self, [u8; 16])
 pub fn lxmf_core::propagation_node::PropagationNode::is_destination_ignored(&self, &[u8; 16]) -> bool
 pub fn lxmf_core::propagation_node::PropagationNode::is_durable(&self) -> bool
+pub fn lxmf_core::propagation_node::PropagationNode::load_peer_state(&self) -> core::result::Result<alloc::vec::Vec<lxmf_core::peer::LxmPeer>, lxmf_core::peer_store::PeerStoreError>
 pub fn lxmf_core::propagation_node::PropagationNode::load_peers(&self) -> alloc::vec::Vec<lxmf_core::peer::LxmPeer>
 pub fn lxmf_core::propagation_node::PropagationNode::mark_peer_handled(&mut self, &[u8; 16], &lxmf_core::types::PropagationTransientId)
 pub fn lxmf_core::propagation_node::PropagationNode::merge_processed_ids<'a>(&mut self, impl core::iter::traits::collect::IntoIterator<Item = (&'a lxmf_core::types::PropagationTransientId, &'a f64)>)
@@ -1764,6 +1790,7 @@ pub fn lxmf_core::propagation_node::PropagationNode::min_stamp_cost(&self) -> f6
 pub fn lxmf_core::propagation_node::PropagationNode::new(lxmf_core::propagation_node::PropagationNodeConfig, [u8; 16]) -> Self
 pub fn lxmf_core::propagation_node::PropagationNode::offer_generation(&self) -> u64
 pub fn lxmf_core::propagation_node::PropagationNode::offer_request(&mut self, [u8; 16], &[lxmf_core::types::PropagationTransientId]) -> alloc::vec::Vec<lxmf_core::types::PropagationTransientId>
+pub fn lxmf_core::propagation_node::PropagationNode::open_peer_store(&self) -> core::option::Option<core::result::Result<lxmf_core::peer_store::PeerStore, lxmf_core::peer_store::PeerStoreError>>
 pub fn lxmf_core::propagation_node::PropagationNode::persist_peer_handled(&self, &lxmf_core::peer::OutboundOfferPolicy, &[lxmf_core::types::PropagationTransientId]) -> core::io::error::Result<()>
 pub fn lxmf_core::propagation_node::PropagationNode::persist_peer_offer_dispositions(&self, &lxmf_core::peer::OutboundOfferPolicy, &[lxmf_core::types::PropagationTransientId], &[lxmf_core::types::PropagationTransientId]) -> core::io::error::Result<()>
 pub fn lxmf_core::propagation_node::PropagationNode::plan_accept_stamped_propagated_blob(&mut self, &[u8], &[u8; 32], f64) -> core::option::Option<lxmf_core::propagation_node::PropagationStoreWritePlan>

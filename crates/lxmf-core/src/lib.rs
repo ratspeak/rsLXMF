@@ -72,6 +72,7 @@ pub mod inbound_resource;
 pub mod link_delivery;
 pub mod message;
 pub mod peer;
+pub mod peer_store;
 pub mod persist;
 pub mod presentation;
 pub mod propagation;
