@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+## 1.5.2 - 2026-12-08
+
+- Built with rsReticulum 1.5.2.
 - **`lxmd-rs` no longer rewrites every peer's file every 24 seconds.** Since 1.5.0 a busy propagation node rewrote each peer's full list of handled and queued messages, with fsync, on nearly every sync pass: hundreds of GB a day on a backbone. Peer state now lives in `peers.db` in the message store, one row per message, and only what changed is written, every 5 minutes. New peers, removed peers, and peering keys are written at once. After a crash, messages stored since the last write are queued for peers again.
 - Peer files from earlier releases are moved into `peers.db` on first start. Going back to 1.5.1 or earlier starts without them: static peers are recreated from the config, and other peers return with their next announce.
 - Handled-message lists no longer keep IDs of messages that have left the store.
