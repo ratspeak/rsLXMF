@@ -81,6 +81,12 @@ impl PeerStoreBatch {
         self.removed.is_empty() && self.records.is_empty() && self.messages.is_empty()
     }
 
+    /// The batch adds or rewrites something beyond removing peers.
+    #[cfg_attr(not(feature = "sqlite-store"), allow(dead_code))]
+    pub(crate) fn writes(&self) -> bool {
+        !self.records.is_empty() || !self.messages.is_empty() || self.saved_at.is_some()
+    }
+
     /// Write `peer`'s record, keeping its message rows.
     pub fn put_peer(&mut self, peer: &LxmPeer) {
         self.records
@@ -109,6 +115,31 @@ impl PeerStoreBatch {
                 peers: vec![(peer.destination_hash, Membership::of(peer, transient_id))],
             });
         }
+    }
+
+    /// Replace each of `peers` and its place in every message row, one merged
+    /// update per message however many of them name it.
+    pub fn import_peers(&mut self, peers: &[LxmPeer]) {
+        let mut rows: HashMap<PropagationTransientId, Vec<([u8; 16], Membership)>> = HashMap::new();
+        for peer in peers {
+            self.remove_peer(peer.destination_hash);
+            self.put_peer(peer);
+            for transient_id in peer
+                .handled_messages
+                .iter()
+                .chain(peer.unhandled_messages.iter())
+            {
+                rows.entry(*transient_id)
+                    .or_default()
+                    .push((peer.destination_hash, Membership::of(peer, transient_id)));
+            }
+        }
+        self.messages
+            .extend(rows.into_iter().map(|(transient_id, peers)| MessageUpdate {
+                transient_id,
+                replace: false,
+                peers,
+            }));
     }
 
     /// Rewrite the row of `transient_id` from `peers`, the complete set of
@@ -241,6 +272,9 @@ CREATE TABLE IF NOT EXISTS messages (
                 });
             }
             conn.execute_batch(PRAGMAS).map_err(open)?;
+            if found == USER_VERSION {
+                return Ok(Self { conn });
+            }
             let migrate = || -> rusqlite::Result<()> {
                 conn.execute_batch("BEGIN")?;
                 conn.execute_batch(SCHEMA)?;

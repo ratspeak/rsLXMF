@@ -549,9 +549,9 @@ pub(crate) struct SyncOfferCandidateSnapshot {
     stamp_value: f64,
 }
 
-/// Cheap, owned view captured while the shared node lock is held. Expensive
-/// peer-file loading and full-store sorting happen from this snapshot on a
-/// blocking worker.
+/// Cheap, owned view captured while the shared node lock is held. Full-store
+/// sorting happens from this snapshot on a blocking worker. Only a policy not
+/// taken from a live peer reads `peers.db` under the lock.
 #[derive(Debug, Clone)]
 pub(crate) struct SyncOfferPreparationSnapshot {
     pub policy: OutboundOfferPolicy,
@@ -1262,6 +1262,13 @@ impl PropagationNode {
 
     #[cfg(feature = "sqlite-store")]
     fn commit_peer_batch(&self, batch: PeerStoreBatch) -> std::io::Result<()> {
+        let Some(dir) = self.storage_path.as_ref() else {
+            return Ok(());
+        };
+        // Removing from a store that does not exist yet changes nothing.
+        if !batch.writes() && !dir.join(crate::peer_store::FILE_NAME).exists() {
+            return Ok(());
+        }
         match self.open_peer_store() {
             Some(store) => store
                 .and_then(|mut store| store.commit(batch))
@@ -1768,6 +1775,10 @@ impl PropagationNode {
     fn load_peer(&self, peer_hash: &[u8; 16]) -> Option<LxmPeer> {
         #[cfg(feature = "sqlite-store")]
         {
+            let dir = self.storage_path.as_ref()?;
+            if !dir.join(crate::peer_store::FILE_NAME).exists() {
+                return None;
+            }
             let loaded = self.open_peer_store()?.ok()?.load().ok()?;
             let mut peer = loaded
                 .peers
@@ -1868,21 +1879,27 @@ impl PropagationNode {
         let Ok(entries) = std::fs::read_dir(dir) else {
             return Ok(());
         };
-        let mut batch = PeerStoreBatch::new();
+        // Only `<hash>.peer` holding that peer: earlier releases wrote no other
+        // name, and an operator's copy must not later overwrite newer state.
+        let mut peers = Vec::new();
         let mut imported = Vec::new();
         for entry in entries.flatten() {
             let path = entry.path();
             if path.extension().is_some_and(|e| e == "peer")
                 && let Ok(data) = std::fs::read(&path)
                 && let Some(peer) = self.decode_peer(&data)
+                && path.file_stem().and_then(|stem| stem.to_str())
+                    == Some(hex_encode(&peer.destination_hash).as_str())
             {
-                batch.replace_peer(&peer);
+                peers.push(peer);
                 imported.push(path);
             }
         }
         if imported.is_empty() {
             return Ok(());
         }
+        let mut batch = PeerStoreBatch::new();
+        batch.import_peers(&peers);
         store.commit(batch)?;
         for path in &imported {
             if let Err(error) = std::fs::remove_file(path) {
@@ -4073,6 +4090,7 @@ pub(crate) mod tests {
         );
     }
 
+    #[cfg(feature = "sqlite-store")]
     fn insert_entry_stored_at(
         node: &mut PropagationNode,
         transient_id: PropagationTransientId,
@@ -4270,5 +4288,64 @@ pub(crate) mod tests {
             .filter(|name| name.ends_with(".peer") || name.starts_with("peers.db"))
             .collect::<Vec<_>>();
         assert!(peer_state.is_empty(), "hosting wrote {peer_state:?}");
+    }
+
+    #[cfg(feature = "sqlite-store")]
+    #[test]
+    fn migration_merges_rows_and_imports_only_canonical_files() {
+        let mut node = durable_test_node(PropagationNodeConfig::default(), [0xAA; 16]);
+        let now = crate::now_f64();
+        for byte in [0x40, 0x41, 0x42] {
+            insert_entry_stored_at(&mut node, tid(byte), now);
+        }
+        let root = store_root(&node);
+        let file =
+            |hash: &[u8; 16], suffix: &str| root.join(format!("{}{suffix}.peer", hex_encode(hash)));
+        let mut b1 = LxmPeer::new([0xB1; 16]);
+        b1.add_handled_message(&tid(0x40));
+        b1.add_unhandled_message(&tid(0x41));
+        let mut b2 = LxmPeer::new([0xB2; 16]);
+        b2.add_handled_message(&tid(0x41));
+        b2.add_unhandled_message(&tid(0x40));
+        std::fs::write(file(&[0xB1; 16], ""), b1.to_bytes_with_handled()).unwrap();
+        std::fs::write(file(&[0xB2; 16], ""), b2.to_bytes_with_handled()).unwrap();
+        let mut backup = LxmPeer::new([0xB1; 16]);
+        backup.add_handled_message(&tid(0x42));
+        std::fs::write(file(&[0xB1; 16], ".bak"), backup.to_bytes_with_handled()).unwrap();
+
+        let peers = node.load_peer_state().unwrap();
+        let by = |byte: u8| {
+            peers
+                .iter()
+                .find(|p| p.destination_hash == [byte; 16])
+                .unwrap()
+        };
+        assert!(
+            by(0xB1).has_handled(&tid(0x40)) && by(0xB1).unhandled_messages.contains(&tid(0x41))
+        );
+        assert!(
+            !by(0xB1).has_handled(&tid(0x42)),
+            "an operator's copy is not imported"
+        );
+        assert!(
+            by(0xB2).has_handled(&tid(0x41)) && by(0xB2).unhandled_messages.contains(&tid(0x40))
+        );
+        assert!(file(&[0xB1; 16], ".bak").exists());
+        assert!(!file(&[0xB1; 16], "").exists() && !file(&[0xB2; 16], "").exists());
+    }
+
+    #[cfg(feature = "sqlite-store")]
+    #[test]
+    fn reading_or_removing_peers_never_creates_the_peer_store() {
+        let mut node = durable_test_node(PropagationNodeConfig::default(), [0xAA; 16]);
+        insert_entry_stored_at(&mut node, tid(0x50), crate::now_f64());
+        let _ = node.prepare_sync_offer([0xB1; 16]);
+        node.delete_peer(&[0xB1; 16]).unwrap();
+        assert!(node.load_peer(&[0xB1; 16]).is_none());
+        assert!(
+            !store_root(&node)
+                .join(crate::peer_store::FILE_NAME)
+                .exists()
+        );
     }
 }

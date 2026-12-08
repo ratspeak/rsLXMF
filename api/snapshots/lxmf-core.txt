@@ -1454,6 +1454,7 @@ pub fn lxmf_core::peer_store::PeerStore::fmt(&self, &mut core::fmt::Formatter<'_
 pub struct lxmf_core::peer_store::PeerStoreBatch
 impl lxmf_core::peer_store::PeerStoreBatch
 pub fn lxmf_core::peer_store::PeerStoreBatch::complete_at(&mut self, f64)
+pub fn lxmf_core::peer_store::PeerStoreBatch::import_peers(&mut self, &[lxmf_core::peer::LxmPeer])
 pub fn lxmf_core::peer_store::PeerStoreBatch::is_empty(&self) -> bool
 pub fn lxmf_core::peer_store::PeerStoreBatch::new() -> Self
 pub fn lxmf_core::peer_store::PeerStoreBatch::put_message<'a>(&mut self, lxmf_core::types::PropagationTransientId, impl core::iter::traits::collect::IntoIterator<Item = &'a lxmf_core::peer::LxmPeer>)

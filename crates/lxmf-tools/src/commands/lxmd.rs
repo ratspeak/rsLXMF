@@ -2729,6 +2729,9 @@ impl LxmdRunner {
                         node.copy_from_slice(&bytes);
                         client.set_propagation_node(node);
                         runner.router.outbound_propagation_node = Some(node);
+                        if !runner.router.peers.contains_key(&node) {
+                            runner.peer_added(node);
+                        }
                         let peer = runner
                             .router
                             .peers
@@ -3179,23 +3182,8 @@ impl LxmdRunner {
             return;
         }
         let entries = std::mem::take(&mut self.peer_distribution_queue);
-        let queued = self
-            .router
-            .peers
-            .iter()
-            .map(|(hash, peer)| (*hash, peer.unhandled_message_count()))
-            .collect::<Vec<_>>();
         self.router.flush_peer_distribution(&entries);
-        for (hash, count) in queued {
-            if self
-                .router
-                .peers
-                .get(&hash)
-                .is_some_and(|peer| peer.unhandled_message_count() != count)
-            {
-                self.peer_journal.peers.insert(hash);
-            }
-        }
+        // A message row also writes the records of the peers it names.
         self.peer_journal
             .ids
             .extend(entries.iter().map(|(transient_id, _)| *transient_id));
@@ -3228,36 +3216,53 @@ impl LxmdRunner {
     }
 
     /// Commit journaled peer changes every `PEER_STATE_COMMIT_INTERVAL`, or
-    /// at once when urgent, on a blocking worker.
+    /// at once when urgent, on a blocking worker. A failure waits for the
+    /// next interval.
     fn drive_peer_commit(&mut self, now: f64) {
         if let Some(task) = self.peer_commit_task.as_mut() {
-            match task.result.try_recv() {
+            let outcome = match task.result.try_recv() {
                 Err(oneshot::error::TryRecvError::Empty) => return,
-                Ok((store, result)) => {
+                Ok(outcome) => Some(outcome),
+                Err(oneshot::error::TryRecvError::Closed) => None,
+            };
+            let Some(task) = self.peer_commit_task.take() else {
+                return;
+            };
+            let failed = match outcome {
+                Some((store, result)) => {
                     self.peer_store = Some(store);
-                    if let Err(error) = result {
-                        tracing::warn!(%error, "peer state commit failed; retrying next interval");
-                        self.peer_journal.restore(std::mem::take(&mut task.journal));
-                    }
+                    result.err().map(|error| error.to_string())
                 }
-                Err(oneshot::error::TryRecvError::Closed) => {
-                    tracing::warn!("peer state commit worker failed; retrying next interval");
-                    self.peer_journal.restore(std::mem::take(&mut task.journal));
+                None => {
                     self.peer_store = self.reopen_peer_store();
+                    Some("commit worker failed".to_string())
                 }
+            };
+            if let Some(error) = failed {
+                tracing::warn!(%error, "peer state commit failed; retrying next interval");
+                let mut journal = task.journal;
+                journal.urgent = false;
+                self.peer_journal.restore(journal);
             }
-            self.peer_commit_task = None;
         }
-        if self.peer_journal.is_empty()
-            || (!self.peer_journal.urgent
-                && now - self.last_peer_commit < PEER_STATE_COMMIT_INTERVAL)
-        {
+        let due = now - self.last_peer_commit >= PEER_STATE_COMMIT_INTERVAL;
+        if !due && !self.peer_journal.urgent {
+            return;
+        }
+        if due {
+            // A quiet node still drops messages that left the store.
+            self.flush_peer_distribution_queue();
+            self.sweep_departed_ids();
+        }
+        self.last_peer_commit = now;
+        if self.peer_journal.is_empty() {
+            self.peer_journal.urgent = false;
             return;
         }
         let Some(mut store) = self.peer_store.take().or_else(|| self.reopen_peer_store()) else {
+            self.peer_journal.urgent = false;
             return;
         };
-        self.last_peer_commit = now;
         let (batch, journal) = self.take_peer_batch(now);
         let (tx, result) = oneshot::channel();
         let task = tokio::task::spawn_blocking(move || {
@@ -3282,14 +3287,11 @@ impl LxmdRunner {
         }
     }
 
-    /// Drop transient IDs that left the store from every peer, then build a
-    /// batch writing the journaled changes as the peers stand now.
-    fn take_peer_batch(
-        &mut self,
-        now: f64,
-    ) -> (lxmf_core::peer_store::PeerStoreBatch, PeerJournal) {
-        let mut journal = std::mem::take(&mut self.peer_journal);
-        self.tracked_peer_ids.extend(journal.ids.iter().copied());
+    /// Drop transient IDs that left the store from every peer and journal
+    /// their rows for deletion.
+    fn sweep_departed_ids(&mut self) {
+        self.tracked_peer_ids
+            .extend(self.peer_journal.ids.iter().copied());
         let gone = match self.propagation_node.as_ref().map(|node| node.lock()) {
             Some(Ok(node)) => self
                 .tracked_peer_ids
@@ -3305,8 +3307,20 @@ impl LxmdRunner {
                 peer.handled_messages.remove(&transient_id);
                 peer.unhandled_messages.remove(&transient_id);
             }
-            journal.ids.insert(transient_id);
+            self.peer_journal.ids.insert(transient_id);
         }
+    }
+
+    /// Build a batch writing the journaled changes as the peers stand now,
+    /// after queued distribution and departed messages are applied, so the
+    /// store matches memory at `now`.
+    fn take_peer_batch(
+        &mut self,
+        now: f64,
+    ) -> (lxmf_core::peer_store::PeerStoreBatch, PeerJournal) {
+        self.flush_peer_distribution_queue();
+        self.sweep_departed_ids();
+        let journal = std::mem::take(&mut self.peer_journal);
         let mut batch = lxmf_core::peer_store::PeerStoreBatch::new();
         for peer_hash in &journal.removed {
             batch.remove_peer(*peer_hash);
@@ -7285,6 +7299,7 @@ pub(crate) async fn main() {
             one_shot_status = Some(1);
         }
     }
+    runner.drain_peering_key_results();
     runner.save_peers_at_exit().await;
     runner.merge_processed_ids();
     if let Err(e) = runner.router.save_state(&runner.data_dir) {
@@ -9735,7 +9750,6 @@ mod tests {
         runner.peer_distribution_queue.push((new_id, None));
         runner.flush_peer_distribution_queue();
         assert_eq!(runner.peer_journal.ids, HashSet::from([new_id]));
-        assert_eq!(runner.peer_journal.peers.len(), peers.len());
 
         let last = runner.last_peer_commit;
         runner.drive_peer_commit(last + PEER_STATE_COMMIT_INTERVAL - 1.0);
@@ -9851,6 +9865,87 @@ mod tests {
                 .unhandled_messages
                 .contains(&new_id)
         );
+        assert_store_matches_peers(&runner);
+    }
+
+    /// A failed commit, urgent or not, waits for the next interval.
+    #[tokio::test]
+    async fn a_failed_commit_waits_for_the_next_interval() {
+        let temp = tempfile::tempdir().unwrap();
+        let (mut runner, _, _rx) = committed_peer_runner(temp.path(), 3, &[[1; 16]]).await;
+        let store = runner.peer_store.take().unwrap();
+        let (tx, result) = oneshot::channel();
+        tx.send((
+            store,
+            Err(lxmf_core::peer_store::PeerStoreError::Operation(
+                "disk full".into(),
+            )),
+        ))
+        .ok()
+        .unwrap();
+        runner.peer_commit_task = Some(PeerCommitTask {
+            result,
+            task: tokio::spawn(async {}),
+            journal: PeerJournal {
+                peers: HashSet::from([[1; 16]]),
+                urgent: true,
+                ..PeerJournal::default()
+            },
+        });
+        let now = runner.last_peer_commit + 1.0;
+        runner.drive_peer_commit(now);
+        assert!(runner.peer_commit_task.is_none(), "no immediate retry");
+        assert!(runner.peer_journal.peers.contains(&[1; 16]) && !runner.peer_journal.urgent);
+        assert!(runner.peer_store.is_some());
+
+        // With no store to reopen, an urgent change also waits.
+        runner.peer_store = None;
+        runner.propagation_node = Some(Arc::new(Mutex::new(PropagationNode::new(
+            PropagationNodeConfig::default(),
+            [0xAA; 16],
+        ))));
+        runner.peer_journal.urgent = true;
+        runner.drive_peer_commit(now + 1.0);
+        assert!(runner.peer_commit_task.is_none() && !runner.peer_journal.urgent);
+        assert_eq!(runner.last_peer_commit, now + 1.0);
+    }
+
+    /// A node with no other change still drops messages that left the store,
+    /// and a commit applies queued distribution first.
+    #[tokio::test]
+    async fn the_interval_sweeps_departed_messages_and_flushes_distribution() {
+        let temp = tempfile::tempdir().unwrap();
+        let (mut runner, ids, _rx) = committed_peer_runner(temp.path(), 3, &[[1; 16]]).await;
+        let departed = [0xEE; 32];
+        runner
+            .router
+            .peers
+            .get_mut(&[1; 16])
+            .unwrap()
+            .add_handled_message(&departed);
+        runner.tracked_peer_ids.insert(departed);
+        assert!(runner.peer_journal.is_empty());
+        let queued = ids[0];
+        runner
+            .router
+            .peers
+            .get_mut(&[1; 16])
+            .unwrap()
+            .handled_messages
+            .remove(&queued);
+        runner.peer_distribution_queue.push((queued, None));
+
+        let due = runner.last_peer_commit + PEER_STATE_COMMIT_INTERVAL;
+        runner.drive_peer_commit(due);
+        let task = runner
+            .peer_commit_task
+            .as_mut()
+            .expect("the sweep found work");
+        (&mut task.task).await.unwrap();
+        runner.drive_peer_commit(due);
+        assert!(runner.peer_distribution_queue.is_empty());
+        let peer = &runner.router.peers[&[1; 16]];
+        assert!(!peer.has_handled(&departed) && peer.unhandled_messages.contains(&queued));
         assert_store_matches_peers(&runner);
     }
 }
