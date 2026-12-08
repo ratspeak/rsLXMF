@@ -667,7 +667,6 @@ pub fn is_retryable_link_delivery_failure(reason: &str) -> bool {
                 | "InterfaceClosed"
                 | "InterfaceOffline"
                 | "InterfaceNotOutbound"
-                | "EgressQueueExhausted"
                 | "TransportShutdown"
         )
     ) {
@@ -9145,7 +9144,7 @@ mod tests {
             "resource cancelled",
             "Link endpoint admission timeout",
             "Link endpoint terminated: InterfaceOffline",
-            "Link endpoint send rejected: Terminated(EgressQueueExhausted)",
+            "Link endpoint send rejected: Terminated(InterfaceClosed)",
             "transport channel closed",
             "transport staging queue full",
         ] {
