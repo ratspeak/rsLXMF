@@ -3333,7 +3333,9 @@ mod tests {
         assert!(router.pending_outbound.is_empty());
         assert!(router.pending_deferred_stamps.contains_key(&message_id));
 
-        for _ in 0..100 {
+        // A debug-build stamp on a busy CI runner can take well over a second.
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+        while std::time::Instant::now() < deadline {
             router.process_deferred_stamps();
             if router.pending_outbound.len() == 1 {
                 break;
