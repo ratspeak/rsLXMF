@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Built on curve25519-dalek 5.1 and serde_json 1.0.157, clearing RUSTSEC-2026-0620, -0649, -0650 and -0659.
 ## 1.5.2 - 2026-12-08
 
 - Built with rsReticulum 1.5.2.
