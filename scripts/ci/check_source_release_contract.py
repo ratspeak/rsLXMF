@@ -200,6 +200,27 @@ def check_dependency(dependency_commit: str) -> None:
         )
 
 
+def check_dependency_published(dependency_commit: str, reticulum_version: str) -> None:
+    """A release builds on a published rsReticulum: the pin carries its annotated tag."""
+    dependency_root = ROOT.parent / "rsReticulum"
+    tag = f"v{reticulum_version}"
+    try:
+        tag_type = command("git", "cat-file", "-t", tag, cwd=dependency_root)
+        tagged_commit = command("git", "rev-list", "-n", "1", tag, cwd=dependency_root)
+    except subprocess.CalledProcessError:
+        fail(
+            f"rsReticulum {tag} is not published; release rsReticulum first, "
+            "then pin its tag"
+        )
+    if tag_type != "tag":
+        fail(f"rsReticulum {tag} must be an annotated tag")
+    if tagged_commit != dependency_commit:
+        fail(
+            f"rsReticulum pin {dependency_commit} is not the {tag} release "
+            f"({tagged_commit}); pin the published tag"
+        )
+
+
 def check_candidate_tag(tag: str, version: str) -> None:
     if not re.fullmatch(r"v\d+\.\d+\.\d+", tag) or tag != f"v{version}":
         fail("candidate tag must match the workspace version as vX.Y.Z")
@@ -228,6 +249,7 @@ def main() -> None:
     )
     if args.candidate_tag or args.release_tag:
         check_dependency(dependency_commit)
+        check_dependency_published(dependency_commit, reticulum_version)
     if args.candidate_tag:
         check_candidate_tag(args.candidate_tag, version)
     if args.release_tag:

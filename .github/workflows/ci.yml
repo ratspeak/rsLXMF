@@ -82,6 +82,38 @@ jobs:
         run: cargo build -p lxmf-core --examples --locked
         working-directory: rsLXMF
 
+  released-rsreticulum:
+    name: Builds on the latest rsReticulum release
+    # Informational: a failure means rsLXMF cannot ship until rsReticulum releases.
+    continue-on-error: true
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          path: rsLXMF
+      - name: Find the latest rsReticulum release
+        id: latest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: echo "tag=$(gh release view --repo "${{ github.repository_owner }}/rsReticulum" --json tagName --jq .tagName)" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          repository: ${{ github.repository_owner }}/rsReticulum
+          ref: ${{ steps.latest.outputs.tag }}
+          path: rsReticulum
+      - uses: dtolnay/rust-toolchain@6c977a6ca4077a0ceb28ffbe03f59d46e9ac8772 # master
+        with:
+          toolchain: 1.96.0
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2
+        with:
+          workspaces: rsLXMF -> target
+      - name: Install system deps
+        run: sudo apt-get update && sudo apt-get install -y libudev-dev libdbus-1-dev pkg-config
+      # The lockfile follows the development pin, so it is resolved afresh here.
+      - run: cargo test --workspace
+        working-directory: rsLXMF
+
   lint:
     name: Lint
     runs-on: ubuntu-latest
