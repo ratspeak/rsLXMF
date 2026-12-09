@@ -4013,7 +4013,14 @@ mod tests {
         .unwrap()
         .unwrap();
         assert!(router.validate_stamp(&msg_id, &stamp, 4.5));
-        assert!(!router.validate_stamp(&msg_id, &stamp, value + 1.0 / 256.0));
+        let above = value + 1.0 / 256.0;
+        let workblock = stamper::stamp_workblock(&msg_id, STAMP_WORKBLOCK_EXPAND_ROUNDS);
+        assert!(!stamper::stamp_valid(&stamp, above, &workblock));
+        // Above its expanded value, only the non-expanded form can still pass.
+        assert_eq!(
+            router.validate_stamp(&msg_id, &stamp, above),
+            stamper::stamp_valid(&stamp, above, &msg_id)
+        );
     }
 
     #[test]
