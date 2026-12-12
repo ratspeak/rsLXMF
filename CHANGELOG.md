@@ -2,7 +2,12 @@
 
 ## Unreleased
 
+## 1.5.3 - 2026-12-12
+
+- Built with rsReticulum 1.5.4.
+- SQLite moves to rusqlite 0.43 (bundled SQLite from libsqlite3-sys 0.40), clearing RUSTSEC-2026-0459 (CVE-2026-119375).
 - Built on curve25519-dalek 5.1 and serde_json 1.0.157, clearing RUSTSEC-2026-0620, -0649, -0650 and -0659.
+
 ## 1.5.2 - 2026-12-08
 
 - Built with rsReticulum 1.5.2.

@@ -37,7 +37,7 @@ reference's wire behavior release by release.
 
 ## Build It
 
-This guide describes the 1.5.2 release, [v1.5.2](https://github.com/ratspeak/rsLXMF/releases/tag/v1.5.2), built with rsReticulum [v1.5.2](https://github.com/ratspeak/rsReticulum/releases/tag/v1.5.2), the source line Ratspeak builds from.
+This guide describes the 1.5.3 release, [v1.5.3](https://github.com/ratspeak/rsLXMF/releases/tag/v1.5.3), built with rsReticulum [v1.5.4](https://github.com/ratspeak/rsReticulum/releases/tag/v1.5.4), the source line Ratspeak builds from.
 
 The current development layout for rsLXMF requires
 rsReticulum as a sibling directory/repo next to it, such as:
@@ -53,8 +53,8 @@ mkdir ratspeak-src
 cd ratspeak-src
 git clone https://github.com/ratspeak/rsReticulum
 git clone https://github.com/ratspeak/rsLXMF
-git -C rsReticulum checkout --detach v1.5.2
-git -C rsLXMF checkout --detach v1.5.2
+git -C rsReticulum checkout --detach v1.5.4
+git -C rsLXMF checkout --detach v1.5.3
 cd rsLXMF
 ```
 
@@ -358,7 +358,7 @@ All upstream `lxmd` flags are implemented: `--config`, `--rnsconfig`,
 Additional rsLXMF-only flags: `--send`, `--send-file`, `--send-method`,
 `--send-timeout-secs`, and `--send-fields-json`.
 
-rsLXMF 1.5.2 follows Python LXMF 1.3.1 with Reticulum 1.6.1, and
+rsLXMF 1.5.3 follows Python LXMF 1.3.1 with Reticulum 1.6.1, and
 `lxmd-rs --version` names both.
 
 ## License
