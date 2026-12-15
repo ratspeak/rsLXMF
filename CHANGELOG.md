@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- **Follows Python LXMF 1.3.2** with Reticulum 1.6.2 (rsReticulum 1.6.0), and reports LXMF 1.3.2, propagation-node announces included.
+- Message, propagation-node, and peering stamps are made over the material itself, as LXMF 1.3.2 makes them; the expanded form is still accepted.
+- LXMF 1.3.2 costs: propagation stamps 22.5, peering 23.2, and remote peering up to 31.5, in the defaults, the example `lxmd` config, and the README.
+- Propagation-node announces carry and require the implementation name and version, and `lxmd-rs --status` shows what each peer runs.
+- Reusable Direct links stay open through 20 minutes without data, stale links included.
+- A peering key short of its peer's cost is regenerated.
+- `lxmd-rs` delivery announces from one second are spaced as Reticulum 1.6.2 spaces them: one asked for in the same second waits 2.5 s.
+- Embedders can show stamp work as it happens: `lxmf_core::stamp_events` reports message, propagation, and peering stamps started, finished, cancelled, or timed out.
+- Discovery stamps come from rsReticulum's discovery stamper alone.
+
 ## 1.5.3 - 2026-12-12
 
 - Built with rsReticulum 1.5.4.
