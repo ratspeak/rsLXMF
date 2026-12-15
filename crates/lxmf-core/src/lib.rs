@@ -71,6 +71,7 @@ pub mod discovery_stamper;
 pub mod handlers;
 pub mod inbound_resource;
 pub mod link_delivery;
+mod link_key_search;
 pub mod message;
 pub mod peer;
 pub mod peer_store;

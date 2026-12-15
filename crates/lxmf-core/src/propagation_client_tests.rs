@@ -1,5 +1,5 @@
 //! In-process encrypted peers: every emitted packet is checked at the real MTU.
-use super::tests::{downloaded_bytes, fixture_download};
+use super::tests::{downloaded_bytes, fixture_download, unstamped_client};
 use super::*;
 use rmpv::Value;
 use rns_wire::{context::PacketContext as Context, flags::PacketType};
@@ -30,7 +30,7 @@ impl Peer {
             .unwrap();
         responder.receive_rtt_packet(&rtt).unwrap();
         let (tx, rx) = mpsc::channel(256);
-        let mut client = PropagationClient::new(tx, None, None);
+        let mut client = unstamped_client(tx, None, None);
         client.link_id = Some(initiator.link_id);
         client.link = Some(initiator);
         client.attached_interface = Some(7);

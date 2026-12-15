@@ -369,6 +369,14 @@ fn adapter_processing_memory_shares_peak_budget_without_second_worker() {
     assert!(ProcessingLease::try_acquire(1).is_ok());
 }
 
+/// Unstamped link requests, so these Links open on the first tick.
+fn unstamped() -> rns_link::stamp::LinkRequestStamper {
+    rns_link::stamp::LinkRequestStamper::without_recall(rns_link::stamp::LinkStampPolicy {
+        always_stamp_lrs: false,
+        ..Default::default()
+    })
+}
+
 fn answer_node_path(
     receiver: &mut tokio::sync::mpsc::Receiver<rns_transport::messages::TransportMessage>,
 ) {
@@ -415,6 +423,7 @@ fn link_capacity_failure_reaches_all_three_initiators_before_establishment_timeo
     use lxmf_core::propagation_sync::{PeerSyncTerminalState, PropagationSyncTask};
     let (tx, mut rx) = tokio::sync::mpsc::channel(32);
     let mut delivery = LinkDeliveryManager::new(tx.clone(), None, None);
+    delivery.set_link_request_stamper(unstamped());
     delivery.start_delivery(message(None), [3; 16], 1).unwrap();
     reject_link_request(&mut rx);
     assert!(delivery.tick().iter().any(
@@ -422,6 +431,7 @@ fn link_capacity_failure_reaches_all_three_initiators_before_establishment_timeo
     ));
     let (tx, mut rx) = tokio::sync::mpsc::channel(32);
     let mut client = PropagationClient::new(tx, None, None);
+    client.set_link_request_stamper(unstamped());
     client.set_propagation_node([3; 16]);
     assert!(client.start_download());
     answer_node_path(&mut rx);
@@ -434,6 +444,7 @@ fn link_capacity_failure_reaches_all_three_initiators_before_establishment_timeo
     );
     let (tx, mut rx) = tokio::sync::mpsc::channel(32);
     let mut sync = PropagationSyncTask::new(tx, [8; 16]);
+    sync.set_link_request_stamper(unstamped());
     assert!(sync.request_sync_now([3; 16]));
     answer_node_path(&mut rx);
     sync.tick();
@@ -448,6 +459,7 @@ fn link_capacity_failure_reaches_all_three_initiators_before_establishment_timeo
 fn canceled_download_closes_exact_request_admission_reply() {
     let (tx, mut rx) = tokio::sync::mpsc::channel(32);
     let mut client = lxmf_core::propagation_client::PropagationClient::new(tx, None, None);
+    client.set_link_request_stamper(unstamped());
     client.set_propagation_node([3; 16]);
     assert!(client.start_download());
     answer_node_path(&mut rx);
