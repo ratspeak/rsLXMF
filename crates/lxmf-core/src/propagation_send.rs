@@ -125,7 +125,10 @@ fn generate_pn_stamp(
     cost: f64,
     ctl: &StampControl,
 ) -> Result<([u8; 32], f64), MessageError> {
-    crate::stamper::generate_stamp(
+    crate::stamp_events::generate_reported(
+        crate::stamp_events::StampWork::Propagation {
+            transient_id: *transient_id,
+        },
         transient_id,
         outbound_pn_cost(cost),
         STAMP_WORKBLOCK_EXPAND_ROUNDS_PN,

@@ -709,7 +709,10 @@ impl LxmPeer {
         key_material.extend_from_slice(peer_identity_hash);
         key_material.extend_from_slice(our_identity_hash);
 
-        match crate::stamper::generate_stamp(
+        match crate::stamp_events::generate_reported(
+            crate::stamp_events::StampWork::Peering {
+                peer: self.destination_hash,
+            },
             &key_material,
             self.peering_cost,
             crate::constants::STAMP_WORKBLOCK_EXPAND_ROUNDS_PEERING,

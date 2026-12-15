@@ -22,6 +22,7 @@
 //! | [`propagation_client`]| Client side of propagation sync                    |
 //! | [`propagation_sync`]  | Wire-level peer sync exchange                      |
 //! | [`stamper`]           | Iterative and HKDF-expanded stamp workblocks       |
+//! | [`stamp_events`]      | Stamp work reported for an activity view           |
 //! | [`discovery_stamper`] | [`DiscoveryStamper`] impl for on-network discovery |
 //! | [`sync`]              | Shared peer-to-peer sync primitives                |
 //! | [`link_delivery`]     | Reticulum-link-based delivery path                 |
@@ -84,6 +85,7 @@ pub mod propagation_send;
 pub mod propagation_store_v2;
 pub mod propagation_sync;
 pub mod router;
+pub mod stamp_events;
 pub mod stamper;
 pub mod state_store;
 pub mod sync;

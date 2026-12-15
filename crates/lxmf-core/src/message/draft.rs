@@ -410,10 +410,17 @@ impl SignedLxMessage {
         let Some(cost) = self.stamp_cost else {
             return Ok(None);
         };
-        crate::stamper::generate_stamp(&self.message_id(), cost, STAMP_WORKBLOCK_EXPAND_ROUNDS, ctl)
-            .map_err(packed)?
-            .map(|(stamp, _)| Some(RecipientStamp::ProofOfWork(stamp)))
-            .ok_or_else(|| packed("recipient stamp generation stopped"))
+        let message_id = self.message_id();
+        crate::stamp_events::generate_reported(
+            crate::stamp_events::StampWork::Message { message_id },
+            &message_id,
+            cost,
+            STAMP_WORKBLOCK_EXPAND_ROUNDS,
+            ctl,
+        )
+        .map_err(packed)?
+        .map(|(stamp, _)| Some(RecipientStamp::ProofOfWork(stamp)))
+        .ok_or_else(|| packed("recipient stamp generation stopped"))
     }
     pub fn finalize(self, stamp: Option<RecipientStamp>) -> Result<LxMessage, MessageError> {
         self.try_finalize(stamp).map_err(|failed| failed.0)

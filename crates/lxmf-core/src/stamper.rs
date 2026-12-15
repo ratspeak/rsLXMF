@@ -188,7 +188,13 @@ pub fn spawn_deferred_stamp_on(
     let (tx, rx) = tokio::sync::oneshot::channel();
     let worker_ctl = ctl.clone();
     runtime.spawn_blocking(move || {
-        let result = match generate_stamp(&message_id, cost, expand_rounds, &worker_ctl) {
+        let result = match crate::stamp_events::generate_reported(
+            crate::stamp_events::StampWork::Message { message_id },
+            &message_id,
+            cost,
+            expand_rounds,
+            &worker_ctl,
+        ) {
             Ok(Some((stamp, value))) => DeferredStampResult::Success { stamp, value },
             Ok(None) => DeferredStampResult::Cancelled,
             Err(error) => DeferredStampResult::Failed(error),
