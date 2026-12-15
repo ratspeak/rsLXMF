@@ -3440,6 +3440,18 @@ impl LxmdRunner {
             );
             return;
         }
+        if let Some((_, value)) = peer.peering_key
+            && value < peer.peering_cost
+        {
+            // LXMPeer.peering_key_ready: a key short of the cost is dropped and regenerated.
+            tracing::warn!(
+                peer = %hex::encode(peer_hash),
+                value,
+                required = peer.peering_cost,
+                "peering key value is below what the peer requires, scheduling regeneration"
+            );
+            peer.peering_key = None;
+        }
         if peer.peering_cost != 0.0 && !peer.peering_key_ready() {
             tracing::debug!(
                 peer = %hex::encode(peer_hash),
@@ -7732,6 +7744,30 @@ mod tests {
             runner.known_identities.get(&node_hex),
             Some(&node.get_public_key())
         );
+    }
+
+    /// Python `LXMPeer.peering_key_ready`: a key below the peer's peering
+    /// cost is dropped, and the sync waits for a new one.
+    #[tokio::test]
+    async fn a_peering_key_short_of_the_cost_is_dropped_before_a_sync() {
+        let temp = tempfile::tempdir().unwrap();
+        initialize_storage_namespace(temp.path()).unwrap();
+        let (tx, _rx) = mpsc::channel(1024);
+        let mut runner = LxmdRunner::new(DaemonConfig::default(), temp.path(), tx, None).unwrap();
+        let peer_hash = [0x78; 16];
+        let mut peer = LxmPeer::new(peer_hash);
+        peer.alive = true;
+        peer.last_heard = now_f64();
+        peer.stamp_cost = Some(22.5);
+        peer.stamp_cost_flexibility = Some(3.0);
+        peer.peering_cost = 23.2;
+        peer.peering_key = Some(([0x5A; 32], 23.19921875));
+        runner.router.peers.insert(peer_hash, peer);
+
+        runner.attempt_peer_sync(peer_hash, now_f64());
+        assert_eq!(runner.router.peers[&peer_hash].peering_key, None);
+        assert!(runner.peer_journal.peers.contains(&peer_hash));
+        assert!(!runner.peer_path_checks.contains_key(&peer_hash));
     }
 
     /// Python `LXMPeer.sync()`: with no path a sync requests one and waits
