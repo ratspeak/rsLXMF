@@ -3032,7 +3032,7 @@ mod tests {
         assert!(config.autopeer);
         assert_eq!(config.ext.autopeer_maxdepth, 4);
         assert_eq!(config.ext.propagation_cost_min, 13.0);
-        assert_eq!(config.ext.max_peering_cost, 26.0);
+        assert_eq!(config.ext.max_peering_cost, 31.5);
         assert!(config.ext.processing_outbound);
         assert!(config.ext.defer_stamp_generation);
         assert!(config.ext.processing_limit.is_none());

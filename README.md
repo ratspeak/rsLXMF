@@ -261,7 +261,7 @@ auth_required = no
 # static_peers = 0123456789abcdef0123456789abcdef
 # outbound_node = 0123456789abcdef0123456789abcdef
 # max_peers = 20
-# propagation_stamp_cost_target = 16
+# propagation_stamp_cost_target = 22.5
 # propagation_stamp_cost_flexibility = 3
 
 [logging]

@@ -202,10 +202,10 @@ pub const DELIVERY_LINK_COST: f64 = 3.25;
 /// Link-request stamp cost announced by propagation destinations (LXMRouter.py).
 pub const PROPAGATION_LINK_COST: f64 = 3.25;
 pub const PROPAGATION_COST_MIN: f64 = 13.0;
-pub const PROPAGATION_COST: f64 = 16.0;
+pub const PROPAGATION_COST: f64 = 22.5;
 pub const PROPAGATION_COST_FLEX: f64 = 3.0;
-pub const PEERING_COST: f64 = 18.0;
-pub const MAX_PEERING_COST: f64 = 26.0;
+pub const PEERING_COST: f64 = 23.2;
+pub const MAX_PEERING_COST: f64 = 31.5;
 pub const MAX_PEERS: usize = 20;
 pub const PN_STAMP_THROTTLE: u64 = 300;
 
@@ -399,7 +399,7 @@ mod tests {
         assert_eq!(NODE_ANNOUNCE_DELAY, 20);
         assert_eq!(SYNC_LIMIT, 10240);
         assert_eq!(PROPAGATION_COST_MIN, 13.0);
-        assert_eq!(MAX_PEERING_COST, 26.0);
+        assert_eq!(MAX_PEERING_COST, 31.5);
         assert_eq!(AUTOPEER_MAXDEPTH, 4);
         assert_eq!(FASTEST_N_RANDOM_POOL, 2);
     }
