@@ -1313,6 +1313,8 @@ fn propagation_node_app_data(config: &DaemonConfig) -> Vec<u8> {
 /// Announce requests the daemon has not served yet. A burst of path requests
 /// past this is dropped; the requester asks again.
 const DELIVERY_ANNOUNCE_BACKLOG: usize = 64;
+/// How long an announce from the timebase's second waits (Python `Destination.announce`).
+const ANNOUNCE_TIMEBASE_DEFER: Duration = Duration::from_millis(2500);
 
 /// Delivery destination events reach the LinkManager; announce requests go to
 /// the daemon, which owns the delivery ratchets, app data and stamp.
@@ -1753,6 +1755,11 @@ struct LxmdRunner {
     delivery_announce_rx: mpsc::Receiver<AnnounceRequest>,
     /// Path responses refused because wall time has not advanced past the last announce.
     coalesced_path_responses: VecDeque<AnnounceRequest>,
+    /// Python `Destination.announce_timebase`: the second the latest delivery announce was built.
+    announce_timebase: u64,
+    /// A delivery announce from the timebase's second, waiting [`ANNOUNCE_TIMEBASE_DEFER`].
+    deferred_delivery_announce: Option<(Instant, AnnounceRequest)>,
+    releasing_deferred_delivery_announce: bool,
     control_link_command_tx: Option<mpsc::Sender<rns_runtime::link_manager::LinkManagerCommand>>,
     lossless_queue_high_water: LosslessQueueHighWater,
     /// Plaintext application data decoded by the LinkManager.
@@ -2641,6 +2648,9 @@ impl LxmdRunner {
             delivery_stamps: DestinationStamps::new(),
             delivery_announce_rx,
             coalesced_path_responses: VecDeque::new(),
+            announce_timebase: 0,
+            deferred_delivery_announce: None,
+            releasing_deferred_delivery_announce: false,
             control_link_command_tx,
             lossless_queue_high_water: LosslessQueueHighWater::default(),
             link_packet_rx,
@@ -2911,6 +2921,22 @@ impl LxmdRunner {
     /// stamp is generated when the policy stamps destinations.
     fn request_delivery_announce(&mut self, request: AnnounceRequest) -> Result<(), String> {
         let path_response = request.path_response;
+        // Destination.announce (RNS 1.6.2): receivers ignore a second announce from
+        // the same second, so it waits once and any further one is dropped.
+        if !path_response && now_f64() as u64 <= self.announce_timebase {
+            if self.deferred_delivery_announce.is_some()
+                || self.releasing_deferred_delivery_announce
+            {
+                tracing::warn!(
+                    "timebase-equivalent delivery announce with one already deferred, dropping"
+                );
+            } else {
+                tracing::debug!("timebase-equivalent delivery announce, deferring");
+                self.deferred_delivery_announce =
+                    Some((Instant::now() + ANNOUNCE_TIMEBASE_DEFER, request));
+            }
+            return Ok(());
+        }
         match self.delivery_stamps.admit(
             self.delivery_ratchets.destination(),
             &self.identity,
@@ -2958,6 +2984,7 @@ impl LxmdRunner {
             }
             Err(error) => return Err(error.to_string()),
         };
+        self.announce_timebase = now_f64() as u64;
         let outbound = rns_transport::messages::OutboundRequest {
             raw: Bytes::from(raw),
             destination_hash: self.lxmf_dest_hash,
@@ -3044,6 +3071,29 @@ impl LxmdRunner {
 
     /// Time until the earliest scheduled node announce that is not yet due;
     /// an overdue one is retried by the processing tick.
+    fn next_deferred_announce_in(&self) -> Option<Duration> {
+        let (due, _) = self.deferred_delivery_announce.as_ref()?;
+        Some(due.saturating_duration_since(Instant::now()))
+    }
+
+    fn release_deferred_delivery_announce(&mut self) {
+        if self
+            .deferred_delivery_announce
+            .as_ref()
+            .is_none_or(|(due, _)| Instant::now() < *due)
+        {
+            return;
+        }
+        let Some((_, request)) = self.deferred_delivery_announce.take() else {
+            return;
+        };
+        self.releasing_deferred_delivery_announce = true;
+        if let Err(error) = self.request_delivery_announce(request) {
+            tracing::debug!("deferred delivery announce not sent: {error}");
+        }
+        self.releasing_deferred_delivery_announce = false;
+    }
+
     fn next_node_announce_in(&self) -> Option<Duration> {
         let wait = self.node_announces_due.front()? - now_f64();
         (wait > 0.0).then(|| Duration::from_secs_f64(wait))
@@ -7158,6 +7208,10 @@ pub(crate) async fn main() {
                 if runner.next_node_announce_in().is_some() => {
                 runner.stage_due_node_announce(now_f64());
             }
+            _ = tokio::time::sleep(runner.next_deferred_announce_in().unwrap_or(Duration::from_secs(3600))),
+                if runner.next_deferred_announce_in().is_some() => {
+                runner.release_deferred_delivery_announce();
+            }
             _ = tick_timer.tick() => {
                 runner.drain_announce_events();
                 runner.refresh_route_hops_from_transport().await;
@@ -8999,6 +9053,55 @@ mod tests {
         )
         .unwrap();
         (header, announce)
+    }
+
+    /// RNS 1.6.2 `Destination.announce`: a delivery announce from the
+    /// timebase's second waits 2.5 s once, a further one is dropped, and one
+    /// released while still in that second is dropped too.
+    #[tokio::test]
+    async fn a_same_second_delivery_announce_waits_once_and_another_is_dropped() {
+        let temp = tempfile::tempdir().unwrap();
+        initialize_storage_namespace(temp.path()).unwrap();
+        let (tx, mut rx) = mpsc::channel(64);
+        let mut runner = LxmdRunner::new(DaemonConfig::default(), temp.path(), tx, None).unwrap();
+        let dest = runner.lxmf_dest_hash;
+        let mut sent = |runner: &mut LxmdRunner| {
+            runner.flush_runtime_transport();
+            let mut count = 0;
+            while let Ok(message) = rx.try_recv() {
+                if let TransportMessage::Outbound(request)
+                | TransportMessage::OutboundAttached { request, .. } = message
+                    && request.destination_hash == dest
+                {
+                    count += 1;
+                }
+            }
+            count
+        };
+        sent(&mut runner);
+        let normal = || AnnounceRequest::normal(DELIVERY_APP_NAME.to_string());
+
+        // Destination stamps would hold an announce through admission.
+        runner.emit_delivery_announce(normal(), None).unwrap();
+        assert_eq!(sent(&mut runner), 1);
+        assert!(runner.announce_timebase.abs_diff(now_f64() as u64) <= 1);
+
+        // Still within the timebase's second for the rest of the test.
+        runner.announce_timebase = now_f64() as u64 + 60;
+        runner.request_delivery_announce(normal()).unwrap();
+        runner.request_delivery_announce(normal()).unwrap();
+        assert_eq!(sent(&mut runner), 0);
+        let due = runner.deferred_delivery_announce.as_ref().unwrap().0;
+        assert!(due > Instant::now() + Duration::from_secs(2));
+        assert!(runner.next_deferred_announce_in().unwrap() <= ANNOUNCE_TIMEBASE_DEFER);
+
+        runner.release_deferred_delivery_announce();
+        assert!(runner.deferred_delivery_announce.is_some(), "not yet due");
+        runner.deferred_delivery_announce.as_mut().unwrap().0 = Instant::now();
+        runner.release_deferred_delivery_announce();
+        assert!(runner.deferred_delivery_announce.is_none());
+        assert!(runner.next_deferred_announce_in().is_none());
+        assert_eq!(sent(&mut runner), 0);
     }
 
     #[tokio::test]
