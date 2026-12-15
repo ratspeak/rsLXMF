@@ -401,6 +401,20 @@ impl LxmPeer {
         }
     }
 
+    /// Python `LXMPeer.remote_impl`: the implementation the peer announced.
+    pub fn remote_impl(&self) -> Option<&str> {
+        self.metadata_text(crate::constants::PN_META_IMPL_NAME)
+    }
+
+    /// Python `LXMPeer.remote_vers`: the version the peer announced.
+    pub fn remote_vers(&self) -> Option<&str> {
+        self.metadata_text(crate::constants::PN_META_VERSION)
+    }
+
+    fn metadata_text(&self, key: u8) -> Option<&str> {
+        std::str::from_utf8(self.metadata.as_ref()?.get(&key)?).ok()
+    }
+
     pub fn stamp_costs_known(&self) -> bool {
         self.stamp_cost.is_some() && self.stamp_cost_flexibility.is_some()
     }
@@ -847,6 +861,29 @@ fn now_f64() -> f64 {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn remote_implementation_and_version_come_from_the_announce() {
+        let mut data =
+            crate::handlers::PropagationNodeAnnounceData::new(true, 256, 10240, 22.5, 3.0, 23.2);
+        data.set_name("Rat Nest");
+        let peer = LxmPeer::from_announce_with_metadata(
+            [7; 16],
+            1.0,
+            Some(256.0),
+            Some(10240.0),
+            Some(22.5),
+            Some(3.0),
+            Some(23.2),
+            Some(data.peer_metadata()),
+        );
+        assert_eq!(peer.remote_impl(), Some(crate::constants::PN_IMPL_NAME));
+        assert_eq!(
+            peer.remote_vers(),
+            Some(crate::constants::LXMF_COMPAT_VERSION)
+        );
+        assert_eq!(LxmPeer::new([8; 16]).remote_impl(), None);
+    }
+
     use super::*;
 
     fn tid(byte: u8) -> PropagationTransientId {

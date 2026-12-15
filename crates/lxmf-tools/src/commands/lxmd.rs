@@ -3684,7 +3684,7 @@ impl LxmdRunner {
                 stamp_flexibility: Some(pn.stamp_flex),
                 peering_cost: Some(pn.peering_cost),
                 hops: Some(hops),
-                metadata: Some(pn.metadata.clone()),
+                metadata: Some(pn.peer_metadata()),
             }) {
                 self.peer_added(peer_hash);
             }
@@ -4717,7 +4717,7 @@ impl LxmdRunner {
                         stamp_flexibility: Some(pn.stamp_flex),
                         peering_cost: Some(pn.peering_cost),
                         hops: Some(event.hops),
-                        metadata: Some(pn.metadata.clone()),
+                        metadata: Some(pn.peer_metadata()),
                     });
                     peer_removed =
                         had_peer && !self.router.peers.contains_key(&event.destination_hash);

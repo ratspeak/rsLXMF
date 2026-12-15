@@ -212,6 +212,14 @@ pub fn encode_router_control_stats(
                     .map_or(Value::Nil, Value::from),
             ),
             (
+                Value::String("remote_impl".into()),
+                peer.remote_impl().map_or(Value::Nil, Value::from),
+            ),
+            (
+                Value::String("remote_vers".into()),
+                peer.remote_vers().map_or(Value::Nil, Value::from),
+            ),
+            (
                 Value::String("last_heard".into()),
                 Value::from(peer.last_heard as i64),
             ),
@@ -628,6 +636,16 @@ pub fn format_remote_status(
             } else {
                 name
             };
+            let sanitized = |key| {
+                map_str(peer, key)
+                    .filter(|s| !s.is_empty())
+                    .map(lxmf_core::presentation::sanitize_name_lxmd)
+            };
+            let running = format!(
+                "{}{}",
+                sanitized("remote_impl").unwrap_or_else(|| "Unknown implementation".into()),
+                sanitized("remote_vers").map_or(", unknown version".into(), |v| format!(" {v}")),
+            );
             let acceptance_rate = round2(map_f64(peer, "acceptance_rate").unwrap_or(0.0) * 100.0);
             let unhandled = messages.and_then(|m| map_u64(m, "unhandled")).unwrap_or(0);
             let plural = if unhandled == 1 { "" } else { "s" };
@@ -640,6 +658,7 @@ pub fn format_remote_status(
                 "    Status     : {alive}, {hops_text}, last heard {} ago\n",
                 pretty_time(last_heard_age),
             ));
+            out.push_str(&format!("    Running    : {running}\n"));
             out.push_str(&format!(
                 "    Costs      : Propagation {} (flex {}), peering {}\n",
                 map_optional_cost(peer, "target_stamp_cost"),
@@ -1093,6 +1112,7 @@ mod tests {
         ]);
 
         let out = format_remote_status(&stats, false, true, 0.0);
+        assert!(out.contains("Running    : Unknown implementation, unknown version\n"));
         let expected = format!("Name       : {}...", "界".repeat(45));
         assert!(out.contains(&expected));
         assert!(!out.contains('\u{202e}'));

@@ -150,6 +150,21 @@ impl PropagationNodeAnnounceData {
         }
     }
 
+    /// The metadata a peer keeps from this announce: the binary entries plus
+    /// the implementation name and version as UTF-8 (Python keeps the dict).
+    pub fn peer_metadata(&self) -> HashMap<u8, Vec<u8>> {
+        let mut metadata = self.metadata.clone();
+        for (key, text) in [
+            (PN_META_IMPL_NAME, &self.impl_name),
+            (PN_META_VERSION, &self.version),
+        ] {
+            if let Some(text) = text {
+                metadata.insert(key, text.as_bytes().to_vec());
+            }
+        }
+        metadata
+    }
+
     /// Set the advertised node name unchanged; an empty name is not advertised.
     pub fn set_name(&mut self, name: &str) {
         if name.is_empty() {
