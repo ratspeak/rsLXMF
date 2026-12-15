@@ -436,9 +436,13 @@ fn valid_pn_announce(data: &[u8]) -> Option<rmpv::Value> {
     python_int(&python_index(&value, 3)?)?;
     python_int(&python_index(&value, 4)?)?;
     python_floats(&python_index(&value, 5)?)?;
-    if !python_index(&value, 6)?.is_map() {
+    let metadata = python_index(&value, 6)?;
+    if !metadata.is_map() {
         return None;
     }
+    // LXMF 1.3.2: the implementation name and version must be present.
+    python_index(&metadata, usize::from(PN_META_IMPL_NAME))?;
+    python_index(&metadata, usize::from(PN_META_VERSION))?;
     if length > 7 {
         python_floats(&python_index(&value, 7)?)?;
     }
@@ -1035,6 +1039,36 @@ fn now_f64() -> f64 {
         .as_secs_f64()
 }
 
+/// The metadata LXMF 1.3.2 requires in a node announce: implementation name and version.
+#[cfg(test)]
+pub(crate) fn pn_test_metadata() -> rmpv::Value {
+    rmpv::Value::Map(vec![
+        (
+            rmpv::Value::from(PN_META_IMPL_NAME),
+            rmpv::Value::from("lxmd"),
+        ),
+        (
+            rmpv::Value::from(PN_META_VERSION),
+            rmpv::Value::from("1.3.2"),
+        ),
+    ])
+}
+
+/// `data` with slot 6 replaced by [`pn_test_metadata`], merged over what it held.
+#[cfg(test)]
+pub(crate) fn with_pn_test_metadata(data: &[u8]) -> Vec<u8> {
+    let mut value = rmpv::decode::read_value(&mut &data[..]).unwrap();
+    if let rmpv::Value::Array(slots) = &mut value
+        && let Some(rmpv::Value::Map(entries)) = slots.get_mut(6)
+        && let rmpv::Value::Map(required) = pn_test_metadata()
+    {
+        entries.extend(required);
+    }
+    let mut out = Vec::new();
+    rmpv::encode::write_value(&mut out, &value).unwrap();
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1088,7 +1122,7 @@ mod tests {
             Value::F64(10240.0),
             Value::F64(10240.0),
             Value::Array(vec![Value::from(16), Value::from(3), Value::from(18)]),
-            Value::Map(vec![]),
+            super::pn_test_metadata(),
         ]);
         let mut packed = Vec::new();
         rmpv::encode::write_value(&mut packed, &value).unwrap();
@@ -1139,7 +1173,7 @@ mod tests {
                 transfer_limit,
                 Value::from(10240),
                 Value::Array(vec![stamp_cost, Value::from(3), Value::from(18)]),
-                Value::Map(vec![]),
+                super::pn_test_metadata(),
             ]);
             let mut packed = Vec::new();
             rmpv::encode::write_value(&mut packed, &value).unwrap();
@@ -1320,6 +1354,34 @@ mod tests {
         }
     }
 
+    /// LXMF 1.3.2 `pn_announce_data_is_valid`: metadata without the
+    /// implementation name or version is rejected.
+    #[test]
+    fn pn_announces_need_the_implementation_name_and_version() {
+        use rmpv::Value;
+        let encode = |metadata: Vec<(Value, Value)>| {
+            let value = Value::Array(vec![
+                Value::Boolean(false),
+                Value::from(1_777_716_440u64),
+                Value::Boolean(true),
+                Value::from(256),
+                Value::from(10240),
+                Value::Array(vec![Value::from(23), Value::from(3), Value::from(24)]),
+                Value::Map(metadata),
+            ]);
+            crate::encode_value(&value)
+        };
+        let name = (Value::from(PN_META_IMPL_NAME), Value::from("lxmd"));
+        let version = (Value::from(PN_META_VERSION), Value::from("1.3.2"));
+        assert!(pn_announce_data_is_valid(&encode(vec![
+            name.clone(),
+            version.clone()
+        ])));
+        assert!(!pn_announce_data_is_valid(&encode(vec![name])));
+        assert!(!pn_announce_data_is_valid(&encode(vec![version])));
+        assert!(!pn_announce_data_is_valid(&encode(vec![])));
+    }
+
     #[test]
     fn pn_announce_costs_follow_python_slot_rules() {
         // LXMF 1.3.0 pn_announce_data_is_valid / pn_stamp_cost_from_app_data, and the
@@ -1350,15 +1412,17 @@ mod tests {
                 None,
             ),
         ] {
-            let data = hex::decode(data).unwrap();
+            let data = super::with_pn_test_metadata(&hex::decode(data).unwrap());
             assert_eq!(pn_announce_data_is_valid(&data), valid);
             assert_eq!(pn_stamp_cost_from_app_data(&data), cost);
             assert_eq!(parse_pn_announce_data(&data).map(|p| p.stamp_cost), handled);
         }
-        let exact = hex::decode(
-            "98c201c30a0a931103138093cb4030400000000000cb4008000000000000cb4032800000000000",
-        )
-        .unwrap();
+        let exact = super::with_pn_test_metadata(
+            &hex::decode(
+                "98c201c30a0a931103138093cb4030400000000000cb4008000000000000cb4032800000000000",
+            )
+            .unwrap(),
+        );
         let parsed = parse_pn_announce_data(&exact).unwrap();
         assert_eq!((parsed.stamp_flex, parsed.peering_cost), (3.0, 18.5));
     }

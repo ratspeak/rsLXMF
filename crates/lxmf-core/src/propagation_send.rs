@@ -345,7 +345,7 @@ mod tests {
             limit,
             Value::from(10240),
             Value::Array(slot5.to_vec()),
-            Value::Map(Vec::new()),
+            crate::handlers::pn_test_metadata(),
         ];
         if let Some(costs) = fractional {
             slots.push(Value::Array(costs.map(Value::F64).to_vec()));

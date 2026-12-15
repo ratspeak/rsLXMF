@@ -4292,10 +4292,12 @@ mod tests {
             .unwrap();
         router.pending_outbound[0].awaiting_path = true;
         // NaN slot-5 cost: pn_announce_data_is_valid accepts it, the typed parse does not.
-        let data = hex::decode(
-            "97c2ce6553f100c3cd0100cd280093cb7ff800000000000003128101c407706e206e616d65",
-        )
-        .unwrap();
+        let data = crate::handlers::with_pn_test_metadata(
+            &hex::decode(
+                "97c2ce6553f100c3cd0100cd280093cb7ff800000000000003128101c407706e206e616d65",
+            )
+            .unwrap(),
+        );
         assert!(crate::handlers::parse_pn_announce_data(&data).is_none());
         assert_eq!(
             router.trigger_outbound_for_propagation_node_announce(node, &data),
