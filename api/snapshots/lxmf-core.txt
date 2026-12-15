@@ -285,8 +285,11 @@ pub const lxmf_core::constants::SIGNATURE_LENGTH: usize
 pub const lxmf_core::constants::STAMP_COST_EXPIRY: u64
 pub const lxmf_core::constants::STAMP_SIZE: usize
 pub const lxmf_core::constants::STAMP_WORKBLOCK_EXPAND_ROUNDS: usize
+pub const lxmf_core::constants::STAMP_WORKBLOCK_EXPAND_ROUNDS_LEGACY: usize
 pub const lxmf_core::constants::STAMP_WORKBLOCK_EXPAND_ROUNDS_PEERING: usize
+pub const lxmf_core::constants::STAMP_WORKBLOCK_EXPAND_ROUNDS_PEERING_LEGACY: usize
 pub const lxmf_core::constants::STAMP_WORKBLOCK_EXPAND_ROUNDS_PN: usize
+pub const lxmf_core::constants::STAMP_WORKBLOCK_EXPAND_ROUNDS_PN_LEGACY: usize
 pub const lxmf_core::constants::STATS_GET_PATH: &str
 pub const lxmf_core::constants::STRUCT_OVERHEAD: usize
 pub const lxmf_core::constants::SYNC_BACKOFF_STEP: u64
@@ -338,9 +341,6 @@ pub fn lxmf_core::discovery_stamper::LxmfDiscoveryStamper::generate(&self, &[u8;
 pub fn lxmf_core::discovery_stamper::LxmfDiscoveryStamper::valid(&self, &[u8; 32], &[u8], f64) -> bool
 pub fn lxmf_core::discovery_stamper::LxmfDiscoveryStamper::validate(&self, &[u8; 32], &[u8], f64) -> core::option::Option<f64>
 pub fn lxmf_core::discovery_stamper::LxmfDiscoveryStamper::value(&self, &[u8; 32], &[u8]) -> f64
-pub const lxmf_core::discovery_stamper::DISCOVERY_MAX_ITERATIONS: u64
-pub const lxmf_core::discovery_stamper::DISCOVERY_WORKBLOCK_EXPAND_ROUNDS: usize
-pub fn lxmf_core::discovery_stamper::generate_discovery_stamp(&[u8; 32], u8, u64) -> core::option::Option<[u8; 32]>
 pub mod lxmf_core::handlers
 pub enum lxmf_core::handlers::AnnounceResult
 pub lxmf_core::handlers::AnnounceResult::Accepted
@@ -396,6 +396,7 @@ pub lxmf_core::handlers::PropagationNodeAnnounceData::transfer_limit: lxmf_core:
 pub lxmf_core::handlers::PropagationNodeAnnounceData::version: core::option::Option<alloc::string::String>
 impl lxmf_core::handlers::PropagationNodeAnnounceData
 pub fn lxmf_core::handlers::PropagationNodeAnnounceData::new(bool, impl core::convert::Into<lxmf_core::handlers::PnLimit>, impl core::convert::Into<lxmf_core::handlers::PnLimit>, f64, f64, f64) -> Self
+pub fn lxmf_core::handlers::PropagationNodeAnnounceData::peer_metadata(&self) -> std::collections::hash::map::HashMap<u8, alloc::vec::Vec<u8>>
 pub fn lxmf_core::handlers::PropagationNodeAnnounceData::set_name(&mut self, &str)
 pub struct lxmf_core::handlers::PropagationRequestHandler
 pub lxmf_core::handlers::PropagationRequestHandler::control_allowed: alloc::vec::Vec<[u8; 16]>
@@ -757,6 +758,7 @@ pub type lxmf_core::link_delivery::RetainedDeliveryMessage::Target = lxmf_core::
 pub fn lxmf_core::link_delivery::RetainedDeliveryMessage::deref(&self) -> &Self::Target
 impl core::ops::deref::DerefMut for lxmf_core::link_delivery::RetainedDeliveryMessage
 pub fn lxmf_core::link_delivery::RetainedDeliveryMessage::deref_mut(&mut self) -> &mut Self::Target
+pub const lxmf_core::link_delivery::LINK_ID_AWAITING_KEYS: [u8; 16]
 pub fn lxmf_core::link_delivery::is_retryable_link_delivery_failure(&str) -> bool
 pub mod lxmf_core::message
 pub enum lxmf_core::message::FieldMapKey<'a>
@@ -1404,6 +1406,8 @@ pub fn lxmf_core::peer::LxmPeer::peering_key_ready(&self) -> bool
 pub fn lxmf_core::peer::LxmPeer::peering_key_value(&self) -> core::option::Option<f64>
 pub fn lxmf_core::peer::LxmPeer::refresh_from_announce(&mut self, f64, core::option::Option<f64>, core::option::Option<f64>, core::option::Option<f64>, core::option::Option<f64>, core::option::Option<f64>) -> bool
 pub fn lxmf_core::peer::LxmPeer::refresh_from_announce_with_metadata(&mut self, f64, core::option::Option<f64>, core::option::Option<f64>, core::option::Option<f64>, core::option::Option<f64>, core::option::Option<f64>, core::option::Option<std::collections::hash::map::HashMap<u8, alloc::vec::Vec<u8>>>) -> bool
+pub fn lxmf_core::peer::LxmPeer::remote_impl(&self) -> core::option::Option<&str>
+pub fn lxmf_core::peer::LxmPeer::remote_vers(&self) -> core::option::Option<&str>
 pub fn lxmf_core::peer::LxmPeer::remove_unhandled_message(&mut self, &lxmf_core::types::PropagationTransientId)
 pub fn lxmf_core::peer::LxmPeer::should_sync(&self) -> bool
 pub fn lxmf_core::peer::LxmPeer::stamp_costs_known(&self) -> bool
@@ -2267,6 +2271,38 @@ pub fn lxmf_core::router::attempt_limit(&lxmf_core::message::LxMessage) -> u32
 pub fn lxmf_core::router::opportunistic_receipt_timeout(core::option::Option<lxmf_core::router::RouteInfo>, core::option::Option<f64>) -> core::time::Duration
 pub fn lxmf_core::router::schedule_attempt(&mut lxmf_core::message::LxMessage, f64, bool, f64)
 pub type lxmf_core::router::DeliveryCallback = alloc::boxed::Box<(dyn core::ops::function::Fn(&lxmf_core::message::LxMessage) + core::marker::Send)>
+pub mod lxmf_core::stamp_events
+#[non_exhaustive] pub enum lxmf_core::stamp_events::LxmfStampEvent
+pub lxmf_core::stamp_events::LxmfStampEvent::Cancelled
+pub lxmf_core::stamp_events::LxmfStampEvent::Cancelled::cost: f64
+pub lxmf_core::stamp_events::LxmfStampEvent::Cancelled::elapsed: core::time::Duration
+pub lxmf_core::stamp_events::LxmfStampEvent::Cancelled::work: lxmf_core::stamp_events::StampWork
+pub lxmf_core::stamp_events::LxmfStampEvent::Failed
+pub lxmf_core::stamp_events::LxmfStampEvent::Failed::cost: f64
+pub lxmf_core::stamp_events::LxmfStampEvent::Failed::elapsed: core::time::Duration
+pub lxmf_core::stamp_events::LxmfStampEvent::Failed::work: lxmf_core::stamp_events::StampWork
+pub lxmf_core::stamp_events::LxmfStampEvent::Finished
+pub lxmf_core::stamp_events::LxmfStampEvent::Finished::cost: f64
+pub lxmf_core::stamp_events::LxmfStampEvent::Finished::elapsed: core::time::Duration
+pub lxmf_core::stamp_events::LxmfStampEvent::Finished::value: f64
+pub lxmf_core::stamp_events::LxmfStampEvent::Finished::work: lxmf_core::stamp_events::StampWork
+pub lxmf_core::stamp_events::LxmfStampEvent::Started
+pub lxmf_core::stamp_events::LxmfStampEvent::Started::cost: f64
+pub lxmf_core::stamp_events::LxmfStampEvent::Started::work: lxmf_core::stamp_events::StampWork
+pub lxmf_core::stamp_events::LxmfStampEvent::TimedOut
+pub lxmf_core::stamp_events::LxmfStampEvent::TimedOut::cost: f64
+pub lxmf_core::stamp_events::LxmfStampEvent::TimedOut::elapsed: core::time::Duration
+pub lxmf_core::stamp_events::LxmfStampEvent::TimedOut::work: lxmf_core::stamp_events::StampWork
+impl lxmf_core::stamp_events::LxmfStampEvent
+pub fn lxmf_core::stamp_events::LxmfStampEvent::work(&self) -> lxmf_core::stamp_events::StampWork
+#[non_exhaustive] pub enum lxmf_core::stamp_events::StampWork
+pub lxmf_core::stamp_events::StampWork::Message
+pub lxmf_core::stamp_events::StampWork::Message::message_id: [u8; 32]
+pub lxmf_core::stamp_events::StampWork::Peering
+pub lxmf_core::stamp_events::StampWork::Peering::peer: [u8; 16]
+pub lxmf_core::stamp_events::StampWork::Propagation
+pub lxmf_core::stamp_events::StampWork::Propagation::transient_id: [u8; 32]
+pub fn lxmf_core::stamp_events::subscribe() -> tokio::sync::broadcast::Receiver<lxmf_core::stamp_events::LxmfStampEvent>
 pub mod lxmf_core::stamper
 pub use lxmf_core::stamper::STAMP_COST_CAP
 pub use lxmf_core::stamper::STAMP_COST_CAP_FP

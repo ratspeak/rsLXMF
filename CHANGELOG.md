@@ -10,6 +10,7 @@
 - A peering key short of its peer's cost is regenerated.
 - `lxmd-rs` delivery announces from one second are spaced as Reticulum 1.6.2 spaces them: one asked for in the same second waits 2.5 s.
 - Embedders can show stamp work as it happens: `lxmf_core::stamp_events` reports message, propagation, and peering stamps started, finished, cancelled, or timed out.
+- Links for Direct delivery, Offline Inbox downloads and peer sync find their stamped link-request keys off the main loop, so sending and syncing stay responsive while a key is made; keys an embedder supplies are used at once.
 - Discovery stamps come from rsReticulum's discovery stamper alone.
 
 ## 1.5.3 - 2026-12-12

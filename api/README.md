@@ -1,8 +1,8 @@
 # Rust API
 
-This guide describes the 1.5.3 API, published as v1.5.3. Application code should use `lxmf_core::message_api`, which
+This guide describes the 1.6.0 API (unreleased; v1.5.3 is the latest published). Application code should use `lxmf_core::message_api`, which
 re-exports the message types without wrappers. The equivalent module-qualified
-paths remain available. The [1.5 migration guide](migrations/1.5.md) covers
+paths remain available. The [1.6 migration guide](migrations/1.6.md) covers the move from 1.5; the [1.5 migration guide](migrations/1.5.md) covers
 the changes since 1.4.0.
 
 The compiled `lxmf-core` `message` example demonstrates message construction,
