@@ -182,8 +182,9 @@ pub const PROCESSING_INTERVAL: u64 = 4;
 pub const DELIVERY_RETRY_WAIT: u64 = 10;
 pub const PATH_REQUEST_WAIT: u64 = 7;
 pub const MAX_PATHLESS_TRIES: u32 = 1;
-/// Maximum link inactivity before teardown (seconds).
-pub const LINK_MAX_INACTIVITY: u64 = 10 * 60;
+/// Data inactivity after which an established Direct link is torn down
+/// (seconds, `LXMRouter.LINK_MAX_INACTIVITY`).
+pub const LINK_MAX_INACTIVITY: u64 = 20 * 60;
 /// Inbound propagation links with no data for this long are torn down (seconds).
 pub const P_LINK_MAX_INACTIVITY: u64 = 3 * 60;
 pub const MESSAGE_EXPIRY: u64 = 30 * 24 * 60 * 60;
@@ -394,7 +395,7 @@ mod tests {
     #[test]
     fn test_router_constants_match_python() {
         assert_eq!(PROCESSING_INTERVAL, 4);
-        assert_eq!(LINK_MAX_INACTIVITY, 600);
+        assert_eq!(LINK_MAX_INACTIVITY, 1200);
         assert_eq!(P_LINK_MAX_INACTIVITY, 180);
         assert_eq!(NODE_ANNOUNCE_DELAY, 20);
         assert_eq!(SYNC_LIMIT, 10240);

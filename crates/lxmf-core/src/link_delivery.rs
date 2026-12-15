@@ -45,9 +45,7 @@ use crate::constants::{BYTES_PER_KILOBYTE, DELIVERY_LIMIT, DeliveryRepresentatio
 use crate::message::LxMessage;
 use crate::propagation::hex_encode;
 
-/// Upstream LXMF keeps reusable Direct links open for ten minutes of data
-/// inactivity before tearing them down (`LXMRouter.LINK_MAX_INACTIVITY`).
-const LINK_MAX_INACTIVITY: Duration = Duration::from_secs(600);
+const LINK_MAX_INACTIVITY: Duration = Duration::from_secs(crate::constants::LINK_MAX_INACTIVITY);
 const BACKCHANNEL_SEND_COMMAND_TIMEOUT: Duration = Duration::from_secs(10);
 const BACKCHANNEL_DELIVERY_TIMEOUT: Duration = Duration::from_secs(360);
 // External Resource clocks cross an asynchronous accounting adapter. Let a
@@ -3465,11 +3463,7 @@ impl LinkDeliveryManager {
                         "link closed",
                     );
                     remove_session = true;
-                } else if delivery.state == DeliveryState::Idle
-                    && delivery.queued.is_empty()
-                    && delivery.link.is_active()
-                    && direct_link_idle_expired(delivery)
-                {
+                } else if direct_link_idle_expired(delivery) {
                     tracing::debug!(
                         link_id = %hex_encode(link_id),
                         dest = %hex_encode(&delivery.dest_hash),
@@ -5608,10 +5602,12 @@ fn link_data_idle_for(link: &Link) -> Duration {
     link.no_data_for()
 }
 
+/// LXMF 1.3.2 `clean_links`: established links (`status >= ACTIVE`) idle past
+/// `LINK_MAX_INACTIVITY`; closed links are swept separately.
 fn direct_link_idle_expired(delivery: &PendingDelivery) -> bool {
     delivery.state == DeliveryState::Idle
         && delivery.queued.is_empty()
-        && delivery.link.is_active()
+        && matches!(delivery.link.state, LinkState::Active | LinkState::Stale)
         && link_data_idle_for(&delivery.link) > LINK_MAX_INACTIVITY
 }
 
@@ -10847,6 +10843,37 @@ mod tests {
             mgr.pending.get(&second).unwrap().state,
             DeliveryState::Failed
         );
+    }
+
+    /// LXMF 1.3.2 `clean_links`: an established (Active or Stale) link idle
+    /// for more than 20 minutes expires; one still being set up does not.
+    #[test]
+    fn established_links_idle_past_twenty_minutes_expire() {
+        let (tx, mut rx) = mpsc::channel(128);
+        let mut mgr = LinkDeliveryManager::new(tx, None, None);
+        let peer_key = Ed25519PrivateKey::generate();
+        let (link_id, _peer) = establish_active_delivery(
+            &mut mgr,
+            &mut rx,
+            timing_message("idle"),
+            &peer_key,
+            [0x2D; 16],
+        );
+        let delivery = mgr.pending.get_mut(&link_id).unwrap();
+        delivery.state = DeliveryState::Idle;
+        delivery.queued.clear();
+        delivery.link.keepalive.last_data = ago_or_skip!(Duration::from_secs(1190));
+        assert!(!direct_link_idle_expired(delivery));
+        delivery.link.keepalive.last_data = ago_or_skip!(Duration::from_secs(1201));
+        for (state, expired) in [
+            (LinkState::Active, true),
+            (LinkState::Stale, true),
+            (LinkState::Pending, false),
+            (LinkState::Handshake, false),
+        ] {
+            delivery.link.state = state;
+            assert_eq!(direct_link_idle_expired(delivery), expired, "{state:?}");
+        }
     }
 
     #[test]
