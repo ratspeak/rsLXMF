@@ -1554,7 +1554,7 @@ fn validate_download_policy(
                 &msg.message_id(),
                 stamp,
                 cost,
-                lxmf_core::constants::STAMP_WORKBLOCK_EXPAND_ROUNDS,
+                lxmf_core::constants::STAMP_WORKBLOCK_EXPAND_ROUNDS_LEGACY,
             )
         });
         if !ticket_valid && !pow_valid {
@@ -7367,6 +7367,16 @@ mod tests {
     ) -> (mpsc::Sender<TransportMessage>, mpsc::Receiver<Bytes>) {
         let (actor, tx) = rns_transport::actor::TransportActor::new();
         tokio::spawn(actor.run());
+        // The fixture announces are unstamped; 1.6.2 transports drop those.
+        tx.send(TransportMessage::SetStampPolicy {
+            policy: rns_transport::stamps::StampPolicy {
+                stamps_enforced: false,
+                lr_stamps_enforced: false,
+                ..Default::default()
+            },
+        })
+        .await
+        .unwrap();
         let driver_rx = hear(&tx, 1, announce).await;
         (tx, driver_rx)
     }
@@ -7413,6 +7423,18 @@ mod tests {
         )
         .await
         .unwrap();
+        // The fixture announces are unstamped; 1.6.2 transports drop those.
+        handle
+            .transport_tx
+            .send(TransportMessage::SetStampPolicy {
+                policy: rns_transport::stamps::StampPolicy {
+                    stamps_enforced: false,
+                    lr_stamps_enforced: false,
+                    ..handle.config.stamps.clone()
+                },
+            })
+            .await
+            .unwrap();
         (handle, shutdown)
     }
 

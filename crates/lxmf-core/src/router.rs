@@ -1965,7 +1965,7 @@ impl LxmRouter {
             message_hash,
             stamp,
             required_cost,
-            STAMP_WORKBLOCK_EXPAND_ROUNDS,
+            STAMP_WORKBLOCK_EXPAND_ROUNDS_LEGACY,
         )
     }
 
@@ -3357,7 +3357,7 @@ mod tests {
             &queued.message_id(),
             stamp,
             1.0,
-            STAMP_WORKBLOCK_EXPAND_ROUNDS
+            STAMP_WORKBLOCK_EXPAND_ROUNDS_LEGACY
         ));
     }
 
@@ -4007,14 +4007,14 @@ mod tests {
         let (stamp, value) = stamper::generate_stamp(
             &msg_id,
             4.5,
-            STAMP_WORKBLOCK_EXPAND_ROUNDS,
+            STAMP_WORKBLOCK_EXPAND_ROUNDS_LEGACY,
             &stamper::StampControl::default(),
         )
         .unwrap()
         .unwrap();
         assert!(router.validate_stamp(&msg_id, &stamp, 4.5));
         let above = value + 1.0 / 256.0;
-        let workblock = stamper::stamp_workblock(&msg_id, STAMP_WORKBLOCK_EXPAND_ROUNDS);
+        let workblock = stamper::stamp_workblock(&msg_id, STAMP_WORKBLOCK_EXPAND_ROUNDS_LEGACY);
         assert!(!stamper::stamp_valid(&stamp, above, &workblock));
         // Above its expanded value, only the non-expanded form can still pass.
         assert_eq!(

@@ -489,7 +489,7 @@ impl LxMessage {
             &self.message_id,
             stamp,
             target_cost,
-            STAMP_WORKBLOCK_EXPAND_ROUNDS,
+            STAMP_WORKBLOCK_EXPAND_ROUNDS_LEGACY,
         )
     }
     /// Update [`auto_compress`](MessageMetadata::auto_compress) based on a peer's cached announce app_data.

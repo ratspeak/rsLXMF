@@ -270,12 +270,19 @@ pub enum SyncStrategy {
     Persistent = 0x02,
 }
 
-/// Default expand rounds for message stamps. Matches Python WORKBLOCK_EXPAND_ROUNDS.
-pub const STAMP_WORKBLOCK_EXPAND_ROUNDS: usize = 3000;
-/// Expand rounds for propagation node stamps. Matches Python WORKBLOCK_EXPAND_ROUNDS_PN.
-pub const STAMP_WORKBLOCK_EXPAND_ROUNDS_PN: usize = 1000;
-/// Expand rounds for peering key generation. Matches Python WORKBLOCK_EXPAND_ROUNDS_PEERING.
-pub const STAMP_WORKBLOCK_EXPAND_ROUNDS_PEERING: usize = 25;
+/// Expand rounds message stamps are generated with: none, the message ID itself
+/// is the workblock. Python `WORKBLOCK_EXPAND_ROUNDS` (LXMF 1.3.2).
+pub const STAMP_WORKBLOCK_EXPAND_ROUNDS: usize = 0;
+/// Expand rounds propagation stamps are generated with. Python `WORKBLOCK_EXPAND_ROUNDS_PN`.
+pub const STAMP_WORKBLOCK_EXPAND_ROUNDS_PN: usize = 0;
+/// Expand rounds peering keys are generated with. Python `WORKBLOCK_EXPAND_ROUNDS_PEERING`.
+pub const STAMP_WORKBLOCK_EXPAND_ROUNDS_PEERING: usize = 0;
+/// Expanded workblock still accepted for message stamps. Python `WORKBLOCK_EXPAND_ROUNDS_LEGACY`.
+pub const STAMP_WORKBLOCK_EXPAND_ROUNDS_LEGACY: usize = 3000;
+/// Expanded workblock still accepted for propagation stamps. Python `WORKBLOCK_EXPAND_ROUNDS_PN_LEGACY`.
+pub const STAMP_WORKBLOCK_EXPAND_ROUNDS_PN_LEGACY: usize = 1000;
+/// Expanded workblock still accepted for peering keys. Python `WORKBLOCK_EXPAND_ROUNDS_PEERING_LEGACY`.
+pub const STAMP_WORKBLOCK_EXPAND_ROUNDS_PEERING_LEGACY: usize = 25;
 /// SHA-256 output length.
 pub const STAMP_SIZE: usize = 32;
 /// Python propagation-validation pool threshold, retained as a reference constant.
@@ -399,9 +406,12 @@ mod tests {
 
     #[test]
     fn test_stamp_expand_rounds_match_python() {
-        assert_eq!(STAMP_WORKBLOCK_EXPAND_ROUNDS, 3000);
-        assert_eq!(STAMP_WORKBLOCK_EXPAND_ROUNDS_PN, 1000);
-        assert_eq!(STAMP_WORKBLOCK_EXPAND_ROUNDS_PEERING, 25);
+        assert_eq!(STAMP_WORKBLOCK_EXPAND_ROUNDS, 0);
+        assert_eq!(STAMP_WORKBLOCK_EXPAND_ROUNDS_PN, 0);
+        assert_eq!(STAMP_WORKBLOCK_EXPAND_ROUNDS_PEERING, 0);
+        assert_eq!(STAMP_WORKBLOCK_EXPAND_ROUNDS_LEGACY, 3000);
+        assert_eq!(STAMP_WORKBLOCK_EXPAND_ROUNDS_PN_LEGACY, 1000);
+        assert_eq!(STAMP_WORKBLOCK_EXPAND_ROUNDS_PEERING_LEGACY, 25);
         assert_eq!(PN_VALIDATION_POOL_MIN_SIZE, 256);
     }
 

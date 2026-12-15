@@ -1587,7 +1587,7 @@ mod tests {
             crate::stamper::generate_stamp(
                 &peering_id,
                 cost,
-                crate::constants::STAMP_WORKBLOCK_EXPAND_ROUNDS_PEERING,
+                crate::constants::STAMP_WORKBLOCK_EXPAND_ROUNDS_PEERING_LEGACY,
                 &crate::stamper::StampControl::default(),
             )
             .unwrap()

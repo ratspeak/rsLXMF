@@ -673,7 +673,7 @@ impl LxmPeer {
     /// Generate a peering key for this peer.
     ///
     /// Key material is `peer_identity_hash || our_identity_hash` (16 + 16 bytes), run through the
-    /// stamp PoW system with [`STAMP_WORKBLOCK_EXPAND_ROUNDS_PEERING`] expand rounds.
+    /// stamp PoW system over the non-expanded workblock ([`STAMP_WORKBLOCK_EXPAND_ROUNDS_PEERING`]).
     ///
     /// Returns immediately when a key is already cached; it does not revalidate
     /// that key against a changed cost. Use [`Self::peering_key_ready`] for that

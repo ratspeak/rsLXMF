@@ -62,7 +62,7 @@ fn validate(
             &record.transient_id,
             stamp,
             minimum_stamp_cost,
-            crate::constants::STAMP_WORKBLOCK_EXPAND_ROUNDS_PN,
+            crate::constants::STAMP_WORKBLOCK_EXPAND_ROUNDS_PN_LEGACY,
         )
         .ok_or_else(|| invalid("recovered stamp does not meet node policy"))?
     } else {

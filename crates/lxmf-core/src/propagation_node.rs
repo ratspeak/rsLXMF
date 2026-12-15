@@ -409,7 +409,7 @@ impl ValidatedOpaquePropagationBlob {
             &transient_id,
             stamp,
             minimum_stamp_cost,
-            STAMP_WORKBLOCK_EXPAND_ROUNDS_PN,
+            STAMP_WORKBLOCK_EXPAND_ROUNDS_PN_LEGACY,
         )?;
         Some(Self {
             bytes,
@@ -925,7 +925,8 @@ impl PropagationNode {
             ValidatedOpaquePropagationBlob::validate(bytes.into(), self.config.min_stamp_cost)?;
         if blob.stamp_value() != stamp_value {
             let tid = blob.transient_id();
-            let expanded = crate::stamper::stamp_workblock(&tid, STAMP_WORKBLOCK_EXPAND_ROUNDS_PN);
+            let expanded =
+                crate::stamper::stamp_workblock(&tid, STAMP_WORKBLOCK_EXPAND_ROUNDS_PN_LEGACY);
             if stamp_value != crate::stamper::stamp_value(&tid, stamp_data)
                 && stamp_value != crate::stamper::stamp_value(&expanded, stamp_data)
             {
@@ -1961,7 +1962,7 @@ pub(crate) mod tests {
         let id = rns_crypto::sha::full_hash(data);
         let block = crate::stamper::stamp_workblock(
             &id,
-            crate::constants::STAMP_WORKBLOCK_EXPAND_ROUNDS_PN,
+            crate::constants::STAMP_WORKBLOCK_EXPAND_ROUNDS_PN_LEGACY,
         );
         // Exact value makes filtering fixtures deterministic (cost zero's public
         // generator shortcut is not a measured stamp strength).
@@ -2071,7 +2072,7 @@ pub(crate) mod tests {
         crate::stamper::generate_stamp(
             &peering_id,
             cost,
-            crate::constants::STAMP_WORKBLOCK_EXPAND_ROUNDS_PEERING,
+            crate::constants::STAMP_WORKBLOCK_EXPAND_ROUNDS_PEERING_LEGACY,
             &crate::stamper::StampControl::default(),
         )
         .unwrap()
@@ -3130,7 +3131,7 @@ pub(crate) mod tests {
         // A cost-8 stamp for the reverse order can also satisfy the forward
         // order by chance. Select a deterministic witness for the distinction
         // this regression asserts, and verify both preconditions explicitly.
-        let rounds = crate::constants::STAMP_WORKBLOCK_EXPAND_ROUNDS_PEERING;
+        let rounds = crate::constants::STAMP_WORKBLOCK_EXPAND_ROUNDS_PEERING_LEGACY;
         let reverse = crate::stamper::stamp_workblock(
             &[remote_identity.as_slice(), local_identity.as_slice()].concat(),
             rounds,
@@ -3362,7 +3363,7 @@ pub(crate) mod tests {
             crate::stamper::stamp_value(
                 &crate::stamper::stamp_workblock(
                     &rns_crypto::sha::full_hash(&lxmf_data),
-                    STAMP_WORKBLOCK_EXPAND_ROUNDS_PN
+                    STAMP_WORKBLOCK_EXPAND_ROUNDS_PN_LEGACY
                 ),
                 &stamp
             )
@@ -3416,7 +3417,7 @@ pub(crate) mod tests {
                 crate::stamper::stamp_value(
                     &crate::stamper::stamp_workblock(
                         &rns_crypto::sha::full_hash(&lxmf_data),
-                        STAMP_WORKBLOCK_EXPAND_ROUNDS_PN
+                        STAMP_WORKBLOCK_EXPAND_ROUNDS_PN_LEGACY
                     ),
                     &stamp
                 )

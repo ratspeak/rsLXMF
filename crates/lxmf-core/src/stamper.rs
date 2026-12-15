@@ -3,11 +3,12 @@
 //! Python reference: `LXMF/LXStamper.py`, which takes the workblock, value,
 //! validity and generation from `RNS.Stamps`. Only the expand-round counts per
 //! stamp kind are LXMF's own (`STAMP_WORKBLOCK_EXPAND_ROUNDS{,_PN,_PEERING}`
-//! in constants.rs). Costs and values are fractional on the 1/256 grid.
+//! and their `_LEGACY` forms in constants.rs). Costs and values are fractional
+//! on the 1/256 grid.
 //!
-//! Validation accepts the non-expanded workblock (the material itself) as well
-//! as the expanded one, as LXMF 1.3.1 does while senders move to it.
-//! Generation stays expanded: LXMF 1.3.0 receivers accept only that form.
+//! As in LXMF 1.3.2, stamps are generated over the non-expanded workblock (the
+//! material itself), and validation accepts that form first, then the legacy
+//! expanded one.
 
 use std::sync::atomic::Ordering;
 
@@ -19,8 +20,8 @@ pub use rns_identity::stamps::{
 };
 
 use crate::constants::{
-    LXMF_OVERHEAD, STAMP_SIZE, STAMP_WORKBLOCK_EXPAND_ROUNDS_PEERING,
-    STAMP_WORKBLOCK_EXPAND_ROUNDS_PN,
+    LXMF_OVERHEAD, STAMP_SIZE, STAMP_WORKBLOCK_EXPAND_ROUNDS_PEERING_LEGACY,
+    STAMP_WORKBLOCK_EXPAND_ROUNDS_PN_LEGACY,
 };
 
 /// Parsed propagation-node stamp parts: `(transient_id, lxm_data, value, stamp)`.
@@ -55,10 +56,11 @@ pub fn generate_stamp(
 }
 
 /// The stamp's value when it meets `cost` over the non-expanded workblock,
-/// else over `expand_rounds`, from the workblock that passed (LXMF 1.3.1
-/// `LXMessage.validate_stamp`, `LXStamper.validate_pn_stamp`). The value can
-/// depend on `cost`: below about cost 4 an expanded stamp often passes the
-/// non-expanded check too, and at cost 0 it always does.
+/// else over the legacy `expand_rounds` workblock, from the workblock that
+/// passed (LXMF 1.3.2 `LXMessage.validate_stamp`, `LXStamper.validate_pn_stamp`).
+/// Pass a `_LEGACY` rounds constant; 0 checks the non-expanded form only. The
+/// value can depend on `cost`: below about cost 4 an expanded stamp often
+/// passes the non-expanded check too, and at cost 0 it always does.
 pub fn validated_stamp_value(
     material: &[u8],
     stamp: &[u8],
@@ -67,6 +69,9 @@ pub fn validated_stamp_value(
 ) -> Option<f64> {
     if stamp_valid(stamp, cost, material) {
         return Some(stamp_value(material, stamp));
+    }
+    if expand_rounds == 0 {
+        return None;
     }
     let workblock = stamp_workblock(material, expand_rounds);
     stamp_valid(stamp, cost, &workblock).then(|| stamp_value(&workblock, stamp))
@@ -88,7 +93,7 @@ pub fn validate_peering_key(peering_id: &[u8], peering_key: &[u8], target_cost: 
         peering_id,
         peering_key,
         target_cost,
-        STAMP_WORKBLOCK_EXPAND_ROUNDS_PEERING,
+        STAMP_WORKBLOCK_EXPAND_ROUNDS_PEERING_LEGACY,
     )
     .is_some()
 }
@@ -108,7 +113,7 @@ pub fn validate_pn_stamp(transient_data: &[u8], target_cost: f64) -> Option<Prop
         &transient_id,
         &stamp,
         target_cost,
-        STAMP_WORKBLOCK_EXPAND_ROUNDS_PN,
+        STAMP_WORKBLOCK_EXPAND_ROUNDS_PN_LEGACY,
     )?;
     Some((transient_id, lxm_data.to_vec(), value, stamp))
 }
@@ -196,7 +201,9 @@ pub fn spawn_deferred_stamp_on(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::constants::{STAMP_WORKBLOCK_EXPAND_ROUNDS, STAMP_WORKBLOCK_EXPAND_ROUNDS_PN};
+    use crate::constants::{
+        STAMP_WORKBLOCK_EXPAND_ROUNDS_LEGACY, STAMP_WORKBLOCK_EXPAND_ROUNDS_PN_LEGACY,
+    };
     use rns_crypto::sha::sha256;
 
     // Upstream LXMF 1.3.1 / RNS 1.6.1 results: `LXMessage.validate_stamp`,
@@ -211,7 +218,7 @@ mod tests {
         let id = bytes32("179201d9189af65b2fee7b97dc90a4e9232121e084050aff94d27f171dc71f55");
         let ne = bytes32("84276a6ab90c48763474eef01f7ce3e48b8ffad7f4b0eb1de8dd5761f9614ccd");
         let ex = bytes32("a824ef0289c7542b417588d5e93fd3e8e2a0f624c6dc27c1a02e3f864c45fba4");
-        let rounds = STAMP_WORKBLOCK_EXPAND_ROUNDS;
+        let rounds = STAMP_WORKBLOCK_EXPAND_ROUNDS_LEGACY;
         assert_eq!(
             validated_stamp_value(&id, &ne, 8.0, rounds),
             Some(11.84765625)
@@ -262,10 +269,43 @@ mod tests {
     fn workblock_uses_lxmf_expand_rounds() {
         let id = sha256(b"size check");
         assert_eq!(
-            stamp_workblock(&id, STAMP_WORKBLOCK_EXPAND_ROUNDS).len(),
-            STAMP_WORKBLOCK_EXPAND_ROUNDS * 256
+            stamp_workblock(&id, STAMP_WORKBLOCK_EXPAND_ROUNDS_LEGACY).len(),
+            STAMP_WORKBLOCK_EXPAND_ROUNDS_LEGACY * 256
         );
         assert_eq!(stamp_workblock(&id, 0), id.to_vec());
+    }
+
+    /// LXMF 1.3.2 generates every kind over the material itself, and a
+    /// non-expanded check alone (0 rounds) does not accept a legacy stamp.
+    #[test]
+    fn stamps_are_generated_non_expanded() {
+        use crate::constants::{
+            STAMP_WORKBLOCK_EXPAND_ROUNDS, STAMP_WORKBLOCK_EXPAND_ROUNDS_PEERING,
+            STAMP_WORKBLOCK_EXPAND_ROUNDS_PN,
+        };
+        let id = sha256(b"non-expanded");
+        for rounds in [
+            STAMP_WORKBLOCK_EXPAND_ROUNDS,
+            STAMP_WORKBLOCK_EXPAND_ROUNDS_PN,
+            STAMP_WORKBLOCK_EXPAND_ROUNDS_PEERING,
+        ] {
+            let (stamp, value) = found(&id, 6.0, rounds);
+            assert!(stamp_valid(&stamp, 6.0, &id));
+            assert_eq!(stamp_value(&id, &stamp), value);
+        }
+        let legacy = loop {
+            let (stamp, _) = found(&id, 6.0, STAMP_WORKBLOCK_EXPAND_ROUNDS_LEGACY);
+            if !stamp_valid(&stamp, 6.0, &id) {
+                break stamp;
+            }
+        };
+        assert!(validate_stamp(
+            &id,
+            &legacy,
+            6.0,
+            STAMP_WORKBLOCK_EXPAND_ROUNDS_LEGACY
+        ));
+        assert!(!validate_stamp(&id, &legacy, 6.0, 0));
     }
 
     #[test]
@@ -310,8 +350,12 @@ mod tests {
     #[test]
     fn peering_key_validates_at_its_value() {
         let peering_id = [0xAA; 32];
-        let (key, value) = found(&peering_id, 3.25, STAMP_WORKBLOCK_EXPAND_ROUNDS_PEERING);
-        let workblock = stamp_workblock(&peering_id, STAMP_WORKBLOCK_EXPAND_ROUNDS_PEERING);
+        let (key, value) = found(
+            &peering_id,
+            3.25,
+            STAMP_WORKBLOCK_EXPAND_ROUNDS_PEERING_LEGACY,
+        );
+        let workblock = stamp_workblock(&peering_id, STAMP_WORKBLOCK_EXPAND_ROUNDS_PEERING_LEGACY);
         assert!(validate_peering_key(&peering_id, &key, 3.25));
         assert!(validate_peering_key(&peering_id, &key, value));
         let above = value + 1.0 / 256.0;
@@ -336,7 +380,7 @@ mod tests {
         let tid = rns_crypto::sha::full_hash(&lxm_data);
         // At cost 2.5 an expanded stamp often meets the non-expanded check too; keep one that doesn't.
         let (stamp, value) = loop {
-            let (stamp, value) = found(&tid, 2.5, STAMP_WORKBLOCK_EXPAND_ROUNDS_PN);
+            let (stamp, value) = found(&tid, 2.5, STAMP_WORKBLOCK_EXPAND_ROUNDS_PN_LEGACY);
             if !stamp_valid(&stamp, 2.5, &tid) {
                 break (stamp, value);
             }
