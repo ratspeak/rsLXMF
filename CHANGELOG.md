@@ -12,6 +12,7 @@
 - Embedders can show stamp work as it happens: `lxmf_core::stamp_events` reports message, propagation, and peering stamps started, finished, cancelled, or timed out.
 - Links for Direct delivery, Offline Inbox downloads and peer sync find their stamped link-request keys off the main loop, so sending and syncing stay responsive while a key is made; keys an embedder supplies are used at once.
 - Discovery stamps come from rsReticulum's discovery stamper alone.
+- `lxmd-rs --migrate-propagation-store` takes `--propagation-writers-stopped` (the earlier spelling still works), and propagation store messages name the propagation store.
 
 ## 1.5.3 - 2026-12-12
 

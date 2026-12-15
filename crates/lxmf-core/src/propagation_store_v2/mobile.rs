@@ -13,7 +13,7 @@ fn contained_store(legacy: &Path, root: &Path) -> io::Result<PathBuf> {
         .ok_or_else(|| invalid("store has no parent"))?;
     if parent == root || !parent.starts_with(&root) {
         return Err(invalid(
-            "relay migration requires a nested private app-container path",
+            "propagation store migration requires a nested private app-container path",
         ));
     }
     Ok(legacy)
@@ -95,7 +95,9 @@ fn native_ios_container() -> io::Result<PathBuf> {
         if bundle_path.extension().and_then(|s| s.to_str()) != Some("app")
             || unsafe { string(identifier)? }.is_empty()
         {
-            return Err(invalid("relay migration requires an iOS main application"));
+            return Err(invalid(
+                "propagation store migration requires an iOS main application",
+            ));
         }
         let root = fs::canonicalize(unsafe { string(NSHomeDirectory())? })?;
         if !ios_data_container_path(&root) {

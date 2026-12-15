@@ -34,7 +34,7 @@
       "compatibility": "reviewed-snapshot",
       "snapshot": "api/snapshots/lxmf-tools.txt",
       "itemCount": 214,
-      "sha256": "61656c05c28423f95c71f716998a834e0e9bc8855d0ddd29617aed1a0ee3045b"
+      "sha256": "d9c3e882dbcc974d48b15dc8b06d4b9b04435e4ce0f794ca5037b37cb115065f"
     }
   ],
   "approvedBreakingChanges": {
@@ -45,6 +45,9 @@
         "pub const lxmf_core::discovery_stamper::DISCOVERY_MAX_ITERATIONS: u64",
         "pub const lxmf_core::discovery_stamper::DISCOVERY_WORKBLOCK_EXPAND_ROUNDS: usize",
         "pub fn lxmf_core::discovery_stamper::generate_discovery_stamp(&[u8; 32], u8, u64) -> core::option::Option<[u8; 32]>"
+      ],
+      "lxmf-tools": [
+        "pub lxmf_tools::lxmd_cli::Args::relay_writers_stopped: bool"
       ]
     }
   }

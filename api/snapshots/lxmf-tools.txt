@@ -112,10 +112,10 @@ pub lxmf_tools::lxmd_cli::Args::migrate_propagation_store: bool
 pub lxmf_tools::lxmd_cli::Args::on_inbound: core::option::Option<alloc::string::String>
 pub lxmf_tools::lxmd_cli::Args::peers: bool
 pub lxmf_tools::lxmd_cli::Args::propagation_node: bool
+pub lxmf_tools::lxmd_cli::Args::propagation_writers_stopped: bool
 pub lxmf_tools::lxmd_cli::Args::quiet: u8
 pub lxmf_tools::lxmd_cli::Args::recover_propagation_manifest: core::option::Option<std::path::PathBuf>
 pub lxmf_tools::lxmd_cli::Args::recovery_manifest_sha256: core::option::Option<alloc::string::String>
-pub lxmf_tools::lxmd_cli::Args::relay_writers_stopped: bool
 pub lxmf_tools::lxmd_cli::Args::remote: core::option::Option<alloc::string::String>
 pub lxmf_tools::lxmd_cli::Args::rnsconfig: core::option::Option<alloc::string::String>
 pub lxmf_tools::lxmd_cli::Args::send: core::option::Option<alloc::vec::Vec<alloc::string::String>>

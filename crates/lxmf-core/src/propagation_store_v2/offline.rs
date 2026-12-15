@@ -20,7 +20,7 @@ pub(super) fn lock_store(legacy: &Path) -> io::Result<File> {
     }
     let path = sibling(legacy, ".store-lock")?;
     if fs::symlink_metadata(&path).is_ok_and(|m| !m.is_file() || m.file_type().is_symlink()) {
-        return Err(invalid("invalid relay store lock"));
+        return Err(invalid("invalid propagation store lock"));
     }
     let lock = options.open(path)?;
     rns_identity::persistence::try_lock_exclusive(&lock)?;
@@ -36,7 +36,7 @@ pub fn begin_offline_migration(
 ) -> io::Result<OfflineMigrationGuard> {
     if !supervisor_writers_stopped {
         return Err(invalid(
-            "stop relay writers and their service supervisors before migration",
+            "stop propagation-store writers and their service supervisors before migration",
         ));
     }
     let legacy = canonical_legacy(legacy)?;
@@ -95,7 +95,7 @@ fn refuse_known_relay_processes() -> io::Result<()> {
         }
         if !child.wait()?.success() {
             return Err(invalid(
-                "process enumeration unavailable; relay writer exclusion unverified",
+                "process enumeration unavailable; propagation-store writer exclusion unverified",
             ));
         }
         let listing = std::str::from_utf8(&output).map_err(err)?;
@@ -111,7 +111,9 @@ fn check_listing(listing: &str, own_pid: u32, windows: bool) -> io::Result<()> {
             }
             let pid: u32 = fields[1].parse().map_err(err)?;
             if pid != own_pid && known_name(fields[0]) {
-                return Err(invalid("a known relay app/daemon is still running"));
+                return Err(invalid(
+                    "a known propagation app or daemon is still running",
+                ));
             }
         } else {
             let mut fields = line.split_whitespace();
@@ -133,7 +135,9 @@ fn check_listing(listing: &str, own_pid: u32, windows: bool) -> io::Result<()> {
                 .next()
                 .is_some_and(|c| c.starts_with("python"));
             if known_name(comm) || (python && fields.take(3).any(known_name)) {
-                return Err(invalid("a known relay app/daemon is still running"));
+                return Err(invalid(
+                    "a known propagation app or daemon is still running",
+                ));
             }
         }
     }

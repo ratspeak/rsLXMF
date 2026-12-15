@@ -53,7 +53,7 @@ fn validate(
         || crate::message::LxMessage::unpack(bytes).is_ok()
     {
         return Err(invalid(
-            "raw plaintext LXMF is never eligible for relay recovery",
+            "raw plaintext LXMF is never eligible for propagation store recovery",
         ));
     }
     let stamp_value = if record.stamped {
@@ -129,12 +129,12 @@ pub fn import_trusted_recovery_manifest(
         let bytes = read_validated_file(&object)?;
         total = total
             .checked_add(bytes.len())
-            .ok_or_else(|| invalid("relay size overflow"))?;
+            .ok_or_else(|| invalid("propagation store size overflow"))?;
         if existing
             .insert(meta.transient_id, meta.content_hash)
             .is_some()
         {
-            return Err(invalid("duplicate active relay TID"));
+            return Err(invalid("duplicate active propagation store TID"));
         }
     }
     let maximum = policy
@@ -160,7 +160,7 @@ pub fn import_trusted_recovery_manifest(
         if let Some(hash) = existing.get(&record.transient_id) {
             if *hash != record.content_hash {
                 return Err(invalid(
-                    "recovery would replace the first accepted relay image",
+                    "recovery would replace the first accepted stored image",
                 ));
             }
             already_present += 1;
@@ -168,10 +168,10 @@ pub fn import_trusted_recovery_manifest(
         }
         total = total
             .checked_add(bytes.len())
-            .ok_or_else(|| invalid("relay size overflow"))?;
+            .ok_or_else(|| invalid("propagation store size overflow"))?;
         if total > policy.maximum_store_bytes {
             return Err(invalid(
-                "trusted recovery exceeds active relay storage quota",
+                "trusted recovery exceeds active propagation storage quota",
             ));
         }
         plans.push((record, meta));
@@ -295,7 +295,7 @@ mod tests {
             [2; 16],
             [3; 16],
             "Private",
-            "Do not relay cleartext",
+            "Do not store cleartext",
             crate::constants::DeliveryMethod::Direct,
         );
         let bytes = message.wire_bytes();

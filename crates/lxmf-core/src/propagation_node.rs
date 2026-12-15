@@ -519,7 +519,7 @@ impl PropagationStoreWritePlan {
         })?;
         if crate::propagation_store_v2::deletion_path(path).exists() {
             return Err(std::io::Error::other(
-                "prior relay deletion needs reconciliation before readmission",
+                "prior propagation store deletion needs reconciliation before readmission",
             ));
         }
         let (manifest, path) =
@@ -1052,7 +1052,7 @@ impl PropagationNode {
             let (meta, _) = crate::propagation_store_v2::read_manifest(&object)?;
             crate::propagation_store_v2::check_committed_on_load(&object, &meta)?;
             if self.store.contains(&meta.transient_id) {
-                return Err(std::io::Error::other("duplicate relay TID"));
+                return Err(std::io::Error::other("duplicate propagation store TID"));
             }
             self.object_paths.insert(meta.transient_id, object);
             self.store.insert(meta.entry());
@@ -1131,7 +1131,7 @@ impl PropagationNode {
     pub fn tick(&mut self) {
         let plan = self.plan_maintenance();
         if let Err(error) = plan.persist() {
-            tracing::warn!(%error,"relay maintenance remains pending");
+            tracing::warn!(%error,"propagation store maintenance remains pending");
         }
         self.reap_retired();
     }

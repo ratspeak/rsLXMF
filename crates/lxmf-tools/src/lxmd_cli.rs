@@ -51,14 +51,18 @@ pub struct Args {
     #[arg(short = 'p', long = "propagation-node")]
     pub propagation_node: bool,
 
-    /// Quarantine the legacy relay store and initialize the separate v2 store.
-    /// Run only after stopping all old relay writers and their auto-restart jobs.
-    #[arg(long, requires = "relay_writers_stopped")]
+    /// Quarantine the legacy propagation store and initialize the separate v2 store.
+    /// Run only after stopping all old propagation-store writers and their auto-restart jobs.
+    #[arg(long, requires = "propagation_writers_stopped")]
     pub migrate_propagation_store: bool,
 
-    /// Confirm all legacy app/daemon relay writers are stopped for migration.
-    #[arg(long, requires = "migrate_propagation_store")]
-    pub relay_writers_stopped: bool,
+    /// Confirm all legacy app/daemon propagation-store writers are stopped for migration.
+    #[arg(
+        long,
+        alias = "relay-writers-stopped",
+        requires = "migrate_propagation_store"
+    )]
+    pub propagation_writers_stopped: bool,
 
     /// Import an independently verified legacy opaque-ingress recovery manifest.
     #[arg(long, requires_all = ["migrate_propagation_store", "recovery_manifest_sha256"])]
@@ -230,6 +234,15 @@ pub fn load_hash_list(path: &Path) -> Vec<[u8; 16]> {
 mod tests {
     use super::*;
     use clap::Parser;
+
+    #[test]
+    fn migration_writers_flag_keeps_its_earlier_name() {
+        for flag in ["--propagation-writers-stopped", "--relay-writers-stopped"] {
+            let args = Args::try_parse_from(["lxmd", "--migrate-propagation-store", flag]).unwrap();
+            assert!(args.migrate_propagation_store && args.propagation_writers_stopped);
+        }
+        assert!(Args::try_parse_from(["lxmd", "--migrate-propagation-store"]).is_err());
+    }
 
     #[test]
     fn parses_lxmd_utility_flags() {

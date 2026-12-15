@@ -38,7 +38,7 @@ static STORE_MUTATION_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 #[derive(Debug, thiserror::Error)]
 #[error(
-    "MigrationRequired: stop all legacy relay writers and run explicit offline store migration"
+    "MigrationRequired: stop all legacy propagation-store writers and run explicit offline store migration"
 )]
 pub struct MigrationRequired;
 pub fn is_migration_required(error: &io::Error) -> bool {
@@ -196,7 +196,7 @@ pub(crate) fn read_manifest(path: &Path) -> io::Result<(EntryManifest, Vec<u8>)>
     let meta: EntryManifest = rmp_serde::from_slice(&encoded).map_err(err)?;
     if meta.filename() != path.file_name().and_then(|s| s.to_str()).unwrap_or("") {
         return Err(invalid(
-            "relay object filename does not match its provenance record",
+            "stored object filename does not match its provenance record",
         ));
     }
     Ok((meta, encoded))
@@ -224,7 +224,7 @@ fn check_index(object: &Path, meta: &EntryManifest, encoded: &[u8]) -> io::Resul
         || index.manifest_hash != rns_crypto::sha::full_hash(encoded)
     {
         return Err(invalid(
-            "object is not the active committed relay admission",
+            "object is not the active committed store admission",
         ));
     }
     Ok(())
@@ -239,7 +239,7 @@ pub(crate) fn indexed_object(index_path: &Path) -> io::Result<PathBuf> {
             Some(std::path::Component::Normal(_))
         )
     {
-        return Err(invalid("invalid relay active index"));
+        return Err(invalid("invalid propagation store active index"));
     }
     let object = index_path
         .parent()
@@ -247,7 +247,7 @@ pub(crate) fn indexed_object(index_path: &Path) -> io::Result<PathBuf> {
         .join(index.object);
     let (meta, encoded) = read_manifest(&object)?;
     if self::index_path(&object, &meta.transient_id)? != index_path {
-        return Err(invalid("relay index TID mismatch"));
+        return Err(invalid("propagation store index TID mismatch"));
     }
     check_index(&object, &meta, &encoded)?;
     Ok(object)
@@ -280,7 +280,7 @@ pub(crate) fn publish_object(
     if !meta.validate(data)
         || object.file_name().and_then(|s| s.to_str()) != Some(meta.filename().as_str())
     {
-        return Err(invalid("invalid relay publication"));
+        return Err(invalid("invalid propagation store publication"));
     }
     let encoded = rmp_serde::to_vec_named(meta).map_err(err)?;
     durable_write(object, data).map_err(err)?;
@@ -318,13 +318,13 @@ pub(crate) fn verify_committed_object(path: &Path) -> io::Result<()> {
 pub(crate) fn check_committed_on_load(path: &Path, meta: &EntryManifest) -> io::Result<()> {
     let metadata = fs::symlink_metadata(path)?;
     if !metadata.is_file() || metadata.len() != meta.size as u64 {
-        return Err(invalid("relay object does not match its committed size"));
+        return Err(invalid("stored object does not match its committed size"));
     }
     let mut destination = [0u8; 16];
     File::open(path)?.read_exact(&mut destination)?;
     if destination != meta.destination {
         return Err(invalid(
-            "relay object does not match its committed destination",
+            "stored object does not match its committed destination",
         ));
     }
     Ok(())
@@ -340,19 +340,19 @@ pub(crate) fn read_validated_file(path: &Path) -> io::Result<Vec<u8>> {
 /// caller can therefore reserve its complete GET response budget first.
 pub(crate) fn read_validated_file_bounded(path: &Path, maximum: usize) -> io::Result<Vec<u8>> {
     if fs::symlink_metadata(deletion_path(path)).is_ok() {
-        return Err(invalid("relay object has a pending durable deletion"));
+        return Err(invalid("stored object has a pending durable deletion"));
     }
     let (meta, encoded) = read_manifest(path)?;
     check_index(path, &meta, &encoded)?;
     if meta.size > maximum.min(rns_protocol::resource::MAX_RESOURCE_SIZE) {
-        return Err(invalid("relay object exceeds Resource capacity"));
+        return Err(invalid("stored object exceeds Resource capacity"));
     }
     let data = read_bounded(path, meta.size)?;
     if !meta.validate(&data) {
-        return Err(invalid("relay object changed after validated admission"));
+        return Err(invalid("stored object changed after validated admission"));
     }
     if fs::symlink_metadata(deletion_path(path)).is_ok() {
-        return Err(invalid("relay object retired while being read"));
+        return Err(invalid("stored object retired while being read"));
     }
     check_index(path, &meta, &encoded)?;
     Ok(data)
@@ -427,7 +427,7 @@ fn retire_object_inner(path: &Path, fail_after_intent: bool) -> io::Result<()> {
         Ok(())
     })();
     if let Err(error) = cleanup {
-        tracing::warn!(%error, "committed relay deletion retains pending cleanup evidence");
+        tracing::warn!(%error, "committed store deletion retains pending cleanup evidence");
     }
     Ok(())
 }

@@ -4608,7 +4608,7 @@ impl LxmdRunner {
             match task.result.try_recv() {
                 Ok(Ok(())) => self.prop_maintenance_task = None,
                 Ok(Err(error)) => {
-                    tracing::warn!(%error, "relay maintenance remains pending");
+                    tracing::warn!(%error, "propagation store maintenance remains pending");
                     self.prop_maintenance_task = None;
                     self.last_cull = now - 420.0;
                 }
@@ -6584,11 +6584,13 @@ pub(crate) async fn main() {
                 migrate_store_offline,
             };
             let paths = LxmdPaths::new(config_dir.clone());
-            let guard =
-                begin_offline_migration(&paths.propagation_store_dir, args.relay_writers_stopped)?;
+            let guard = begin_offline_migration(
+                &paths.propagation_store_dir,
+                args.propagation_writers_stopped,
+            )?;
             let report = migrate_store_offline(&guard)?;
             println!(
-                "Relay store v2 ready at {}. Preserved {} legacy files ({} bytes) in quarantine.",
+                "Propagation store v2 ready at {}. Preserved {} legacy files ({} bytes) in quarantine.",
                 report.store.display(),
                 report.quarantine.files,
                 report.quarantine.bytes
@@ -6625,7 +6627,7 @@ pub(crate) async fn main() {
             Ok(())
         })();
         if let Err(error) = result {
-            eprintln!("Relay migration unavailable: {error}");
+            eprintln!("Propagation store migration unavailable: {error}");
             std::process::exit(1);
         }
         return;

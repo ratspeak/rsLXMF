@@ -43,7 +43,7 @@ fn private_root_inner<'a>(env: &JNIEnv<'a>, context: JObject<'a>) -> io::Result<
         .map_err(err)?;
     if uid < 0 || uid % 100_000 < 10_000 {
         return Err(invalid(
-            "relay recovery requires a private Android application UID",
+            "propagation store recovery requires a private Android application UID",
         ));
     }
     let manager = env
@@ -68,7 +68,7 @@ fn private_root_inner<'a>(env: &JNIEnv<'a>, context: JObject<'a>) -> io::Result<
         .map_err(err)?;
     if packages.is_null() || env.get_array_length(packages.into_inner()).map_err(err)? != 1 {
         return Err(invalid(
-            "shared or unknown Android UID cannot authorize relay migration",
+            "shared or unknown Android UID cannot authorize propagation store migration",
         ));
     }
     let package = take_string(
@@ -92,7 +92,7 @@ fn private_root_inner<'a>(env: &JNIEnv<'a>, context: JObject<'a>) -> io::Result<
         .read_to_end(&mut cmdline)?;
     if cmdline.len() > 4096 || cmdline.split(|b| *b == 0).next() != Some(package.as_bytes()) {
         return Err(invalid(
-            "relay migration is restricted to the default Android app process",
+            "propagation store migration is restricted to the default Android app process",
         ));
     }
     let package_string = env.new_string(&package).map_err(err)?;
@@ -117,7 +117,7 @@ fn private_root_inner<'a>(env: &JNIEnv<'a>, context: JObject<'a>) -> io::Result<
         .is_null()
     {
         return Err(invalid(
-            "sharedUserId applications cannot authorize relay migration",
+            "sharedUserId applications cannot authorize propagation store migration",
         ));
     }
     let application = env
@@ -184,7 +184,7 @@ fn private_root_inner<'a>(env: &JNIEnv<'a>, context: JObject<'a>) -> io::Result<
             env.delete_local_ref(component).map_err(err)?;
             if process != package {
                 return Err(invalid(
-                    "multi-process Android apps cannot authorize relay migration",
+                    "multi-process Android apps cannot authorize propagation store migration",
                 ));
             }
         }
