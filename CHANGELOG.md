@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 1.6.0 - 2026-12-16
+
 - **Follows Python LXMF 1.3.2** with Reticulum 1.6.2 (rsReticulum 1.6.0), and reports LXMF 1.3.2, propagation-node announces included.
 - Message, propagation-node, and peering stamps are made over the material itself, as LXMF 1.3.2 makes them; the expanded form is still accepted.
 - LXMF 1.3.2 costs: propagation stamps 22.5, peering 23.2, and remote peering up to 31.5, in the defaults, the example `lxmd` config, and the README.
