@@ -3493,7 +3493,7 @@ impl LxmdRunner {
         if let Some((_, value)) = peer.peering_key
             && value < peer.peering_cost
         {
-            // LXMPeer.peering_key_ready: a key short of the cost is dropped and regenerated.
+            // A key short of the peer's cost is dropped and regenerated.
             tracing::warn!(
                 peer = %hex::encode(peer_hash),
                 value,
@@ -7802,8 +7802,8 @@ mod tests {
         );
     }
 
-    /// Python `LXMPeer.peering_key_ready`: a key below the peer's peering
-    /// cost is dropped, and the sync waits for a new one.
+    /// A key below the peer's quantized peering cost is dropped, and the sync
+    /// waits for a new one; a key the peer would accept is kept.
     #[tokio::test]
     async fn a_peering_key_short_of_the_cost_is_dropped_before_a_sync() {
         let temp = tempfile::tempdir().unwrap();
@@ -7818,6 +7818,8 @@ mod tests {
         peer.stamp_cost_flexibility = Some(3.0);
         peer.peering_cost = 23.2;
         peer.peering_key = Some(([0x5A; 32], 23.19921875));
+        assert!(peer.peering_key_ready(), "23.2 validates at 5939/256");
+        peer.peering_key = Some(([0x5A; 32], 23.1953125));
         runner.router.peers.insert(peer_hash, peer);
 
         runner.attempt_peer_sync(peer_hash, now_f64());

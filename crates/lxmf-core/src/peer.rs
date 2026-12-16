@@ -668,14 +668,12 @@ impl LxmPeer {
         now - self.last_heard > PEER_STALE_TIME as f64
     }
 
-    /// Whether a cached key's recorded work value meets [`Self::peering_cost`].
-    /// This trusts the stored/public value; it does not revalidate the key.
+    /// Whether a cached key's recorded work value meets [`Self::peering_cost`]
+    /// on the quantized grid the peer validates with, so a key the peer accepts
+    /// is never discarded. This trusts the stored value; it does not revalidate.
     pub fn peering_key_ready(&self) -> bool {
-        if let Some((_, value)) = self.peering_key {
-            value >= self.peering_cost
-        } else {
-            false
-        }
+        self.peering_key
+            .is_some_and(|(_, value)| crate::stamper::value_meets(value, self.peering_cost))
     }
 
     /// Cached peering-key work value (leading zero bits), if present.
