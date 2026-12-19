@@ -1708,7 +1708,7 @@ impl LxmdRunner {
     fn learn_identity(&mut self, destination_hash: &[u8; 16], public_key: [u8; 64]) {
         let dest_hex = hex::encode(destination_hash);
         if let Some(peering) = self.peering.as_mut() {
-            peering.learn_identity(destination_hash, &public_key);
+            peering.learn_identity(&self.router, destination_hash, &public_key);
         }
         if self.known_identities.get(&dest_hex) != Some(&public_key) {
             self.known_identities.insert(dest_hex.clone(), public_key);

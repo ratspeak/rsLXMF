@@ -263,8 +263,18 @@ impl PropagationPeering {
         self.reconcile(router);
     }
 
-    /// An identity Reticulum reported; kept for peers only.
-    pub fn learn_identity(&mut self, destination_hash: &[u8; 16], public_key: &[u8; 64]) {
+    /// An identity Reticulum reported; kept for the router's peers only.
+    pub fn learn_identity(
+        &mut self,
+        router: &LxmRouter,
+        destination_hash: &[u8; 16],
+        public_key: &[u8; 64],
+    ) {
+        self.reconcile(router);
+        self.remember_identity(destination_hash, public_key);
+    }
+
+    fn remember_identity(&mut self, destination_hash: &[u8; 16], public_key: &[u8; 64]) {
         if self.known_peers.contains(destination_hash) {
             self.identities.insert(
                 *destination_hash,
@@ -340,7 +350,7 @@ impl PropagationPeering {
         }
         self.reconcile(router);
         if let Some(public_key) = announce.public_key {
-            self.learn_identity(&hash, public_key);
+            self.remember_identity(&hash, public_key);
         }
     }
 
@@ -620,7 +630,7 @@ impl PropagationPeering {
         for (hash, public_key) in answered {
             self.identity_recalls.remove(&hash);
             if let Some(public_key) = public_key {
-                self.learn_identity(&hash, &public_key);
+                self.remember_identity(&hash, &public_key);
             }
         }
     }
@@ -843,7 +853,7 @@ impl PropagationPeering {
                 metadata: Some(pn.peer_metadata()),
             });
             self.reconcile(router);
-            self.learn_identity(&peer_hash, &recalled.public_key);
+            self.remember_identity(&peer_hash, &recalled.public_key);
         }
     }
 
@@ -940,6 +950,19 @@ impl PropagationPeering {
             }
         }
         for peer_hash in ready {
+            if !self.identities.contains_key(&peer_hash)
+                && self.identity_recalls.contains_key(&peer_hash)
+            {
+                // The identity asked with the attempt has not answered yet.
+                self.path_checks.insert(
+                    peer_hash,
+                    PathCheck {
+                        response: None,
+                        grace_until: Some(now),
+                    },
+                );
+                continue;
+            }
             self.path_checks.remove(&peer_hash);
             self.start_sync(router, peer_hash);
         }
