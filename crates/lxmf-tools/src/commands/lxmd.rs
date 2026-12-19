@@ -33,20 +33,20 @@ use lxmf_core::inbound_resource::{
     InboundResourceKey,
 };
 use lxmf_core::message::{LxMessage, LxMessageDraft, MessageError};
-use lxmf_core::peer::{LxmPeer, OutboundOfferPolicy};
+#[cfg(test)]
+use lxmf_core::peer::LxmPeer;
 use lxmf_core::propagation_node::{
     PropagationNode, PropagationNodeConfig, PropagationStoreWritePlan,
 };
+use lxmf_core::propagation_peering::{PropagationAnnounce, PropagationPeering};
 use lxmf_core::propagation_send::{
     AdvertisedNodePolicy, EncryptionBinding, MissingPropagationInput, PropagationEnvelope,
     propagation_readiness,
 };
-use lxmf_core::propagation_sync::{
-    PeerSync, PeerSyncContext, PeerSyncEvent, PeerSyncHandle, PeerSyncTerminalState,
-};
+use lxmf_core::propagation_sync::PeerSyncContext;
 use lxmf_core::router::{
-    AutopeerCandidate, DirectReusableLinkState, LinkDeliveryPlan, LxmRouter, MediumSnapshot,
-    OutboundAction, OutboundInputs, RouteInfo,
+    DirectReusableLinkState, LinkDeliveryPlan, LxmRouter, MediumSnapshot, OutboundAction,
+    OutboundInputs, RouteInfo,
 };
 use lxmf_tools::daemon::{
     DaemonConfig, PythonLxmdConfig, create_router_with_transport, persist_inbound_and_execute,
@@ -353,8 +353,7 @@ fn spawn_propagation_store_writes(
 /// only newly stored ones (`lxmf_propagation`).
 fn apply_propagation_store_commit(
     router: &mut LxmRouter,
-    journal: &mut PeerJournal,
-    distribution: &mut Vec<([u8; 32], Option<[u8; 16]>)>,
+    peering: Option<&mut PropagationPeering>,
     result: PropagationStoreCommitResult,
 ) {
     let from_peer = match result.origin {
@@ -371,47 +370,19 @@ fn apply_propagation_store_commit(
         claims.push((*transient_id, now));
     }
     router.record_processed_claims(&claims);
-    distribution.extend(
-        result
-            .committed
-            .iter()
-            .map(|(transient_id, _)| (*transient_id, from_peer)),
-    );
-    if result.accounted.is_empty() {
-        return;
+    if let PropagationStoreWriteOrigin::Client = result.origin {
+        router.client_propagation_messages_received = router
+            .client_propagation_messages_received
+            .saturating_add(result.accounted.len() as u64);
     }
-    let committed_count = result.accounted.len() as u64;
-    let committed_bytes = result
-        .accounted
-        .iter()
-        .map(|(_, bytes)| *bytes)
-        .sum::<u64>();
-
-    match result.origin {
-        PropagationStoreWriteOrigin::Peer(peer_hash) => {
-            if let Some(peer) = router.peers.get_mut(&peer_hash) {
-                peer.incoming = peer.incoming.saturating_add(committed_count);
-                peer.rx_bytes = peer.rx_bytes.saturating_add(committed_bytes);
-                peer.heard();
-                for (transient_id, _) in result.accounted {
-                    peer.add_handled_message(&transient_id);
-                    journal.ids.insert(transient_id);
-                }
-                journal.peers.insert(peer_hash);
-            } else {
-                router.unpeered_propagation_incoming = router
-                    .unpeered_propagation_incoming
-                    .saturating_add(committed_count);
-                router.unpeered_propagation_rx_bytes = router
-                    .unpeered_propagation_rx_bytes
-                    .saturating_add(committed_bytes);
-            }
-        }
-        PropagationStoreWriteOrigin::Client => {
-            router.client_propagation_messages_received = router
-                .client_propagation_messages_received
-                .saturating_add(committed_count);
-        }
+    let Some(peering) = peering else {
+        return;
+    };
+    for (transient_id, _) in &result.committed {
+        peering.on_message_stored(*transient_id, from_peer);
+    }
+    if let PropagationStoreWriteOrigin::Peer(peer_hash) = result.origin {
+        peering.on_peer_messages_validated(router, peer_hash, &result.accounted);
     }
 }
 
@@ -432,13 +403,6 @@ fn enqueue_pn_packet_validation(
         mpsc::error::TrySendError::Full(_) => PnPacketValidationEnqueueError::Overloaded,
         mpsc::error::TrySendError::Closed(_) => PnPacketValidationEnqueueError::Closed,
     })
-}
-
-#[derive(Debug)]
-struct PeeringKeyWorkerResult {
-    peer_hash: [u8; 16],
-    peering_cost: f64,
-    peering_key: Option<([u8; 32], f64)>,
 }
 
 fn accepts_delivery_resource(data_size: usize, limit_kb: f64) -> bool {
@@ -511,47 +475,6 @@ async fn forward_inbound_resource_cancellations(
         {
             break;
         }
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq)]
-struct PeerOfferConstraints {
-    transfer_limit: Option<f64>,
-    sync_limit: Option<f64>,
-    stamp_cost: Option<f64>,
-    stamp_flexibility: Option<f64>,
-    peering_cost: f64,
-}
-
-impl From<&LxmPeer> for PeerOfferConstraints {
-    fn from(peer: &LxmPeer) -> Self {
-        Self {
-            transfer_limit: peer.propagation_transfer_limit,
-            sync_limit: peer.propagation_sync_limit,
-            stamp_cost: peer.stamp_cost,
-            stamp_flexibility: peer.stamp_cost_flexibility,
-            peering_cost: peer.peering_cost,
-        }
-    }
-}
-
-fn generate_peering_key_job(
-    peer_hash: [u8; 16],
-    peering_cost: f64,
-    peer_identity_hash: [u8; 16],
-    local_identity_hash: [u8; 16],
-) -> PeeringKeyWorkerResult {
-    let mut peer = LxmPeer::new(peer_hash);
-    peer.peering_cost = peering_cost;
-    let _ = peer.generate_peering_key(
-        &peer_identity_hash,
-        &local_identity_hash,
-        &lxmf_core::stamper::StampControl::default(),
-    );
-    PeeringKeyWorkerResult {
-        peer_hash,
-        peering_cost,
-        peering_key: peer.peering_key,
     }
 }
 
@@ -1234,30 +1157,6 @@ const ROUTE_HOPS_REFRESH_SECS: f64 = 300.0;
 
 /// Python lxmd `DEFFERED_JOBS_DELAY` and `JOBS_INTERVAL`, in seconds.
 const DEFERRED_JOBS_DELAY: u64 = 10;
-/// Python `LXMRouter.JOB_STAMPCOST_INTERVAL`, in router job passes.
-const JOB_STAMPCOST_INTERVAL: u64 = 120;
-/// `RNS.Transport.await_path` timeouts Python `enable_propagation()` gives a
-/// loaded peer: 2.5 s, plus 5 s first for a static peer never heard.
-const PEER_LOAD_PATH_WAIT: f64 = 2.5;
-const PEER_LOAD_STATIC_PATH_WAIT: f64 = 7.5;
-/// Python lxmd writes peer state only at exit. Changes are committed to
-/// `peers.db` at this cadence, coalescing a row's changes; on load, store
-/// entries newer than the last commit are queued for each peer again.
-const PEER_STATE_COMMIT_INTERVAL: f64 = 300.0;
-
-#[derive(Debug)]
-struct PeerPathCheck {
-    response: Option<oneshot::Receiver<TransportQueryResponse>>,
-    grace_until: Option<f64>,
-}
-
-/// What `propagation_resource_concluded` reads before autopeering with an
-/// unpeered sender: `Identity.recall_app_data` and `Transport.hops_to`.
-#[derive(Debug)]
-struct SyncAutopeerRecall {
-    recalled: oneshot::Receiver<TransportQueryResponse>,
-    hops: oneshot::Receiver<TransportQueryResponse>,
-}
 const JOBS_INTERVAL: u64 = 5;
 
 /// Resolve a destination hash to its identity hash via the learned identity
@@ -1494,45 +1393,6 @@ struct DaemonCheckpointTask {
     result: oneshot::Receiver<std::io::Result<()>>,
     task: tokio::task::JoinHandle<()>,
 }
-/// Peer-state changes not yet committed to `peers.db`.
-#[derive(Debug, Default)]
-struct PeerJournal {
-    /// Peers whose record changed.
-    peers: HashSet<[u8; 16]>,
-    /// Transient IDs whose handled or queued peers changed.
-    ids: HashSet<[u8; 32]>,
-    /// Peers removed, applied before the rest.
-    removed: HashSet<[u8; 16]>,
-    /// Commit without waiting for the interval.
-    urgent: bool,
-}
-
-impl PeerJournal {
-    fn is_empty(&self) -> bool {
-        self.peers.is_empty() && self.ids.is_empty() && self.removed.is_empty()
-    }
-
-    /// Fold an uncommitted journal back in. Row contents come from the live
-    /// peers at the next commit, so only what changed needs keeping.
-    fn restore(&mut self, earlier: PeerJournal) {
-        self.peers.extend(earlier.peers);
-        self.ids.extend(earlier.ids);
-        self.removed.extend(earlier.removed);
-        self.urgent |= earlier.urgent;
-    }
-}
-
-type PeerCommitResult = (
-    lxmf_core::peer_store::PeerStore,
-    Result<(), lxmf_core::peer_store::PeerStoreError>,
-);
-
-struct PeerCommitTask {
-    result: oneshot::Receiver<PeerCommitResult>,
-    task: tokio::task::JoinHandle<()>,
-    journal: PeerJournal,
-}
-
 /// Owns identity, router, and crypto state; drives the daemon main loop.
 // Several fields are long-lived state handles that are intentionally retained
 // even when the runner only touches them through setup or shutdown paths.
@@ -1598,29 +1458,8 @@ struct LxmdRunner {
     /// Reticulum's medium view for outbound planning, refreshed per tick.
     medium: MediumSnapshot,
     last_delivery_failure: Option<String>,
-    /// Outbound peer syncs in progress, one per peer, as Python runs one
-    /// `LXMPeer` link per peer.
-    peer_syncs: HashMap<[u8; 16], PeerSyncHandle>,
-    /// Peers whose sync waits on a path check (Python `LXMPeer.sync()` path gate).
-    peer_path_checks: HashMap<[u8; 16], PeerPathCheck>,
-    /// Loaded peers whose identity must resolve within a path wait (seconds),
-    /// and the deadline once the wait has started.
-    peer_identity_deadlines: HashMap<[u8; 16], (f64, Option<f64>)>,
-    /// Unpeered remotes whose announce data and path hops are asked of
-    /// Reticulum for autopeering.
-    sync_autopeer_recalls: HashMap<[u8; 16], SyncAutopeerRecall>,
-    peer_journal: PeerJournal,
-    /// Transient IDs that may have a `peers.db` row, swept when they leave
-    /// the store.
-    tracked_peer_ids: HashSet<[u8; 32]>,
-    /// Away on the commit worker while a commit runs.
-    peer_store: Option<lxmf_core::peer_store::PeerStore>,
-    peer_commit_task: Option<PeerCommitTask>,
-    last_peer_commit: f64,
-    /// Python `peer_distribution_queue`: stored IDs and the peer they came from.
-    peer_distribution_queue: Vec<([u8; 32], Option<[u8; 16]>)>,
-    peer_jobs_count: u64,
-    last_peer_jobs: f64,
+    /// The propagation node's peering, when propagation is enabled.
+    peering: Option<PropagationPeering>,
     propagation_client: Option<lxmf_core::propagation_client::PropagationClient>,
     propagation_node: Option<Arc<Mutex<PropagationNode>>>,
     propagation_admission: Option<Arc<Mutex<PnInboundRuntime>>>,
@@ -1671,10 +1510,6 @@ struct LxmdRunner {
     prop_store_commit_tx: mpsc::UnboundedSender<PropagationStoreCommitResult>,
     prop_store_write_tasks: Vec<tokio::task::JoinHandle<()>>,
     client_propagation_served_rx: mpsc::UnboundedReceiver<u64>,
-    /// Peering keys are CPU-bound PoW and must never run on the daemon loop.
-    peering_key_result_rx: mpsc::Receiver<PeeringKeyWorkerResult>,
-    peering_key_result_tx: mpsc::Sender<PeeringKeyWorkerResult>,
-    peering_key_jobs: HashSet<[u8; 16]>,
     /// Non-link inbound packets; still encrypted, need destination-level decrypt.
     inbound_raw_rx: mpsc::Receiver<Vec<u8>>,
     announce_subscriptions: Vec<AnnounceSubscription>,
@@ -1872,6 +1707,9 @@ impl LxmdRunner {
     /// kept here: Reticulum remembers it (`Identity._remember_ratchet`).
     fn learn_identity(&mut self, destination_hash: &[u8; 16], public_key: [u8; 64]) {
         let dest_hex = hex::encode(destination_hash);
+        if let Some(peering) = self.peering.as_mut() {
+            peering.learn_identity(destination_hash, &public_key);
+        }
         if self.known_identities.get(&dest_hex) != Some(&public_key) {
             self.known_identities.insert(dest_hex.clone(), public_key);
             tracing::debug!(dest = %dest_hex, "learned identity key from announce");
@@ -1978,8 +1816,6 @@ impl LxmdRunner {
         )));
         let (client_propagation_served_tx, client_propagation_served_rx) =
             mpsc::unbounded_channel::<u64>();
-        let (peering_key_result_tx, peering_key_result_rx) =
-            mpsc::channel::<PeeringKeyWorkerResult>(64);
         let (inbound_raw_tx, inbound_raw_rx) = mpsc::channel::<Vec<u8>>(256);
         let (link_command_tx, link_command_rx) =
             mpsc::channel::<rns_runtime::link_manager::LinkManagerCommand>(256);
@@ -2062,7 +1898,7 @@ impl LxmdRunner {
         let mut propagation_admission = None;
         let prop_get_workers = PnGetWorkers::default();
         let mut prop_link_command_tx = None;
-        let mut peer_store = None;
+        let mut peering = None;
         let propagation_node: Option<Arc<Mutex<PropagationNode>>> = if config.propagation_enabled {
             let (prop_delivery_tx, prop_delivery_rx) = mpsc::channel(256);
             queue_required_transport(
@@ -2099,15 +1935,20 @@ impl LxmdRunner {
                 propagation_dest_hash,
                 prop_storage_path,
             )?));
-            {
-                let node = pn.lock().map_err(|_| "propagation node lock poisoned")?;
-                // Python rebuilds every stored peer, without the max_peers cap.
-                for mut peer in node.load_peer_state()? {
-                    peer.is_static = static_peer_hashes.contains(&peer.destination_hash);
-                    router.peers.insert(peer.destination_hash, peer);
+            for hash in &static_peer_hashes {
+                if !router.static_peers.contains(hash) {
+                    router.static_peers.push(*hash);
                 }
-                peer_store = node.open_peer_store().transpose()?;
             }
+            peering = Some(PropagationPeering::open(
+                PeerSyncContext {
+                    transport_tx: transport_tx.clone(),
+                    identity: identity.clone(),
+                    propagation_node: pn.clone(),
+                },
+                &mut router,
+                now_f64(),
+            )?);
 
             let pn_admission = Arc::new(Mutex::new(PnInboundRuntime::new(
                 config.to_inbound_admission_config(),
@@ -2488,18 +2329,7 @@ impl LxmdRunner {
             destination_delivery_proof_rx,
             medium: MediumSnapshot::default(),
             last_delivery_failure: None,
-            peer_syncs: HashMap::new(),
-            peer_path_checks: HashMap::new(),
-            peer_identity_deadlines: HashMap::new(),
-            sync_autopeer_recalls: HashMap::new(),
-            peer_journal: PeerJournal::default(),
-            tracked_peer_ids: HashSet::new(),
-            peer_store: None,
-            peer_commit_task: None,
-            last_peer_commit: now,
-            peer_distribution_queue: Vec::new(),
-            peer_jobs_count: 0,
-            last_peer_jobs: 0.0,
+            peering,
             propagation_client: None,
             propagation_node: None,
             propagation_admission,
@@ -2533,9 +2363,6 @@ impl LxmdRunner {
             prop_store_commit_tx,
             prop_store_write_tasks: Vec::new(),
             client_propagation_served_rx,
-            peering_key_result_rx,
-            peering_key_result_tx,
-            peering_key_jobs: HashSet::new(),
             inbound_raw_rx,
             announce_subscriptions: Vec::new(),
             last_peer_announce: 0.0,
@@ -2554,33 +2381,7 @@ impl LxmdRunner {
         };
 
         if runner.config.propagation_enabled {
-            if runner.identity.get_signing_key().is_none() {
-                tracing::error!(
-                    "local identity has no signing key; outbound peer sync cannot identify"
-                );
-            }
-            // Python enable_propagation(): a loaded peer whose identity cannot be
-            // recalled after a short path wait is dropped.
-            for (hash, peer) in &runner.router.peers {
-                if !runner.known_identities.contains_key(&hex::encode(hash)) {
-                    let wait = if peer.is_static && peer.last_heard == 0.0 {
-                        PEER_LOAD_STATIC_PATH_WAIT
-                    } else {
-                        PEER_LOAD_PATH_WAIT
-                    };
-                    runner.peer_identity_deadlines.insert(*hash, (wait, None));
-                }
-            }
             runner.propagation_node = propagation_node;
-            runner.peer_store = peer_store;
-            runner.tracked_peer_ids = runner
-                .router
-                .peers
-                .values()
-                .flat_map(|peer| peer.handled_messages.iter().chain(&peer.unhandled_messages))
-                .copied()
-                .collect();
-
             tracing::info!("propagation sync server initialized");
         }
 
@@ -2597,9 +2398,6 @@ impl LxmdRunner {
                         node.copy_from_slice(&bytes);
                         client.set_propagation_node(node);
                         runner.router.outbound_propagation_node = Some(node);
-                        if !runner.router.peers.contains_key(&node) {
-                            runner.peer_added(node);
-                        }
                         let peer = runner
                             .router
                             .peers
@@ -2674,10 +2472,6 @@ impl LxmdRunner {
                 Ok(hash) => {
                     if !self.router.static_peers.contains(&hash) {
                         self.router.static_peers.push(hash);
-                    }
-                    if !self.router.peers.contains_key(&hash) {
-                        self.peer_journal.peers.insert(hash);
-                        self.peer_journal.urgent = true;
                     }
                     let peer = self
                         .router
@@ -3006,641 +2800,19 @@ impl LxmdRunner {
                         continue;
                     }
                     tracing::info!(peer = %hex::encode(peer_hash), "control: queued peer sync");
-                    self.attempt_peer_sync(peer_hash, now_f64());
+                    if let Some(peering) = self.peering.as_mut() {
+                        peering.request_sync(&mut self.router, peer_hash, now_f64());
+                    }
                 }
                 ControlCommand::Unpeer(peer_hash) => {
-                    self.cancel_peer_sync(&peer_hash);
                     // Upstream control unpeer breaks the live peering without
                     // mutating the operator's configured static-peer set.
-                    self.router.remove_peer(&peer_hash);
-                    self.delete_peer_record(&peer_hash);
+                    match self.peering.as_mut() {
+                        Some(peering) => peering.unpeer(&mut self.router, &peer_hash),
+                        None => self.router.remove_peer(&peer_hash),
+                    }
                     tracing::info!(peer = %hex::encode(peer_hash), "control: unpeered peer");
                 }
-            }
-        }
-    }
-
-    fn drain_peering_key_results(&mut self) {
-        while let Ok(result) = self.peering_key_result_rx.try_recv() {
-            self.peering_key_jobs.remove(&result.peer_hash);
-
-            let mut applied = false;
-            let mut current_cost = false;
-            if let Some(peer) = self.router.peers.get_mut(&result.peer_hash) {
-                current_cost = peer.peering_cost == result.peering_cost;
-                // Peering-key work binds only the two identities. A newer
-                // announce timebase (or a lower current target) does not make
-                // a completed key stale if its measured value is still high
-                // enough for the current policy.
-                if let Some((key, value)) = result.peering_key
-                    && value >= peer.peering_cost
-                {
-                    peer.peering_key = Some((key, value));
-                    applied = true;
-                }
-            }
-
-            if applied {
-                // The key is costly to regenerate; commit it at once.
-                self.peer_journal.peers.insert(result.peer_hash);
-                self.peer_journal.urgent = true;
-            } else if current_cost {
-                // A bounded key search can fail for an excessive advertised
-                // cost. Put this policy generation into the normal peer
-                // backoff instead of spinning a fresh CPU job every tick.
-                if let Some(peer) = self.router.peers.get_mut(&result.peer_hash) {
-                    peer.next_sync_attempt =
-                        now_f64() + lxmf_core::constants::SYNC_BACKOFF_STEP as f64;
-                }
-                tracing::warn!(
-                    peer = %hex::encode(result.peer_hash),
-                    peering_cost = result.peering_cost,
-                    "could not generate a peering key; sync remains postponed"
-                );
-            }
-            // A result for a different cost that no longer satisfies policy
-            // is ignored; a later sync attempt dispatches a new job.
-        }
-    }
-
-    /// The peer half of Python `LXMRouter.jobs()`, counted in 4 s passes.
-    fn run_peer_jobs(&mut self, now: f64) {
-        use lxmf_core::constants::{
-            JOB_PEERINGEST_INTERVAL, JOB_PEERSYNC_INTERVAL, PROCESSING_INTERVAL,
-        };
-        if now - self.last_peer_jobs < PROCESSING_INTERVAL as f64 * 0.9 {
-            return;
-        }
-        self.last_peer_jobs = now;
-        self.peer_jobs_count += 1;
-        let propagation = self.propagation_node.is_some();
-        if propagation && self.peer_jobs_count.is_multiple_of(JOB_PEERINGEST_INTERVAL) {
-            self.flush_peer_distribution_queue();
-        }
-        if propagation && self.peer_jobs_count.is_multiple_of(JOB_PEERSYNC_INTERVAL) {
-            self.run_peer_sync_pass(now);
-        }
-        if self.peer_jobs_count.is_multiple_of(JOB_STAMPCOST_INTERVAL) {
-            self.router.cull_stamp_costs();
-        }
-    }
-
-    fn flush_peer_distribution_queue(&mut self) {
-        if self.peer_distribution_queue.is_empty() || self.router.peers.is_empty() {
-            return;
-        }
-        let entries = std::mem::take(&mut self.peer_distribution_queue);
-        self.router.flush_peer_distribution(&entries);
-        // A message row also writes the records of the peers it names.
-        self.peer_journal
-            .ids
-            .extend(entries.iter().map(|(transient_id, _)| *transient_id));
-    }
-
-    /// Python `LXMRouter.sync_peers()`, run every `JOB_PEERSYNC_INTERVAL` jobs.
-    fn run_peer_sync_pass(&mut self, now: f64) {
-        let Some(offer_generation) = self.propagation_node.as_ref().and_then(|node| {
-            node.lock().ok().map(|node| {
-                // Python derives each peer's unhandled set from the live store.
-                for peer in self.router.peers.values_mut() {
-                    peer.unhandled_messages.retain(|id| node.contains(id));
-                }
-                node.offer_generation()
-            })
-        }) else {
-            return;
-        };
-        let pass = self.router.sync_peers(now, offer_generation);
-        if let Some(peer_hash) = pass.selected {
-            self.attempt_peer_sync(peer_hash, now);
-        }
-        for peer_hash in pass.culled {
-            tracing::warn!(
-                peer = %hex::encode(peer_hash),
-                "removing peer due to excessive unreachability"
-            );
-            self.forget_peer(&peer_hash);
-        }
-    }
-
-    /// Commit journaled peer changes every `PEER_STATE_COMMIT_INTERVAL`, or
-    /// at once when urgent, on a blocking worker. A failure waits for the
-    /// next interval.
-    fn drive_peer_commit(&mut self, now: f64) {
-        if let Some(task) = self.peer_commit_task.as_mut() {
-            let outcome = match task.result.try_recv() {
-                Err(oneshot::error::TryRecvError::Empty) => return,
-                Ok(outcome) => Some(outcome),
-                Err(oneshot::error::TryRecvError::Closed) => None,
-            };
-            let Some(task) = self.peer_commit_task.take() else {
-                return;
-            };
-            let failed = match outcome {
-                Some((store, result)) => {
-                    self.peer_store = Some(store);
-                    result.err().map(|error| error.to_string())
-                }
-                None => {
-                    self.peer_store = self.reopen_peer_store();
-                    Some("commit worker failed".to_string())
-                }
-            };
-            if let Some(error) = failed {
-                tracing::warn!(%error, "peer state commit failed; retrying next interval");
-                let mut journal = task.journal;
-                journal.urgent = false;
-                self.peer_journal.restore(journal);
-            }
-        }
-        let due = now - self.last_peer_commit >= PEER_STATE_COMMIT_INTERVAL;
-        if !due && !self.peer_journal.urgent {
-            return;
-        }
-        if due {
-            // A quiet node still drops messages that left the store.
-            self.flush_peer_distribution_queue();
-            self.sweep_departed_ids();
-        }
-        self.last_peer_commit = now;
-        if self.peer_journal.is_empty() {
-            self.peer_journal.urgent = false;
-            return;
-        }
-        let Some(mut store) = self.peer_store.take().or_else(|| self.reopen_peer_store()) else {
-            self.peer_journal.urgent = false;
-            return;
-        };
-        let (batch, journal) = self.take_peer_batch(now);
-        let (tx, result) = oneshot::channel();
-        let task = tokio::task::spawn_blocking(move || {
-            let committed = store.commit(batch);
-            let _ = tx.send((store, committed));
-        });
-        self.peer_commit_task = Some(PeerCommitTask {
-            result,
-            task,
-            journal,
-        });
-    }
-
-    fn reopen_peer_store(&self) -> Option<lxmf_core::peer_store::PeerStore> {
-        let node = self.propagation_node.as_ref()?.lock().ok()?;
-        match node.open_peer_store()? {
-            Ok(store) => Some(store),
-            Err(error) => {
-                tracing::warn!(%error, "peer state store unavailable");
-                None
-            }
-        }
-    }
-
-    /// Drop transient IDs that left the store from every peer and journal
-    /// their rows for deletion.
-    fn sweep_departed_ids(&mut self) {
-        self.tracked_peer_ids
-            .extend(self.peer_journal.ids.iter().copied());
-        let gone = match self.propagation_node.as_ref().map(|node| node.lock()) {
-            Some(Ok(node)) => self
-                .tracked_peer_ids
-                .iter()
-                .filter(|transient_id| !node.contains(transient_id))
-                .copied()
-                .collect::<Vec<_>>(),
-            _ => Vec::new(),
-        };
-        for transient_id in gone {
-            self.tracked_peer_ids.remove(&transient_id);
-            for peer in self.router.peers.values_mut() {
-                peer.handled_messages.remove(&transient_id);
-                peer.unhandled_messages.remove(&transient_id);
-            }
-            self.peer_journal.ids.insert(transient_id);
-        }
-    }
-
-    /// Build a batch writing the journaled changes as the peers stand now,
-    /// after queued distribution and departed messages are applied, so the
-    /// store matches memory at `now`.
-    fn take_peer_batch(
-        &mut self,
-        now: f64,
-    ) -> (lxmf_core::peer_store::PeerStoreBatch, PeerJournal) {
-        self.flush_peer_distribution_queue();
-        self.sweep_departed_ids();
-        let journal = std::mem::take(&mut self.peer_journal);
-        let mut batch = lxmf_core::peer_store::PeerStoreBatch::new();
-        for peer_hash in &journal.removed {
-            batch.remove_peer(*peer_hash);
-        }
-        for peer_hash in &journal.peers {
-            if let Some(peer) = self.router.peers.get(peer_hash) {
-                batch.put_peer(peer);
-            }
-        }
-        for transient_id in &journal.ids {
-            batch.put_message(*transient_id, self.router.peers.values());
-        }
-        batch.complete_at(now);
-        (batch, journal)
-    }
-
-    /// Python `exit_handler()` saves peer state at exit; here, what is not
-    /// yet committed.
-    async fn save_peers_at_exit(&mut self) {
-        if let Some(PeerCommitTask {
-            result,
-            task,
-            journal,
-        }) = self.peer_commit_task.take()
-        {
-            let _ = task.await;
-            match result.await {
-                Ok((store, committed)) => {
-                    self.peer_store = Some(store);
-                    if committed.is_err() {
-                        self.peer_journal.restore(journal);
-                    }
-                }
-                Err(_) => {
-                    self.peer_journal.restore(journal);
-                    self.peer_store = self.reopen_peer_store();
-                }
-            }
-        }
-        self.flush_peer_distribution_queue();
-        if self.peer_journal.is_empty() {
-            return;
-        }
-        let Some(mut store) = self.peer_store.take().or_else(|| self.reopen_peer_store()) else {
-            return;
-        };
-        let (batch, _) = self.take_peer_batch(now_f64());
-        if let Err(error) = store.commit(batch) {
-            tracing::warn!(%error, "peer state did not commit at shutdown");
-        }
-        self.peer_store = Some(store);
-    }
-
-    /// A new peer is committed at once, so a crash cannot recreate it empty
-    /// while it misses the messages stored meanwhile.
-    fn peer_added(&mut self, peer_hash: [u8; 16]) {
-        self.peer_journal.peers.insert(peer_hash);
-        self.peer_journal.urgent = true;
-    }
-
-    /// Forget a peer's stored state, committed at once.
-    fn delete_peer_record(&mut self, peer_hash: &[u8; 16]) {
-        self.peer_journal.peers.remove(peer_hash);
-        self.peer_journal.removed.insert(*peer_hash);
-        self.peer_journal.urgent = true;
-        if let Some(node) = self.propagation_node.as_ref()
-            && let Ok(mut node) = node.lock()
-        {
-            node.remove_session(peer_hash);
-        }
-    }
-
-    /// Cancel sync work for a peer the router no longer holds and delete its
-    /// persisted state.
-    fn forget_peer(&mut self, peer_hash: &[u8; 16]) {
-        self.cancel_peer_sync(peer_hash);
-        self.delete_peer_record(peer_hash);
-    }
-
-    fn cancel_peer_sync(&mut self, peer_hash: &[u8; 16]) -> bool {
-        self.peer_path_checks.remove(peer_hash);
-        match self.peer_syncs.remove(peer_hash) {
-            Some(sync) => {
-                sync.cancel();
-                true
-            }
-            None => false,
-        }
-    }
-
-    /// Python `LXMPeer.sync()` up to its path check: postpone during backoff,
-    /// until stamp costs are known and until a peering key exists.
-    fn attempt_peer_sync(&mut self, peer_hash: [u8; 16], now: f64) {
-        if self.peer_syncs.contains_key(&peer_hash)
-            || self.peer_path_checks.contains_key(&peer_hash)
-        {
-            return;
-        }
-        let Some(peer) = self.router.peers.get_mut(&peer_hash) else {
-            return;
-        };
-        if peer.state != lxmf_core::constants::PeerState::Idle {
-            return;
-        }
-        self.peer_journal.peers.insert(peer_hash);
-        if !peer.sync_attempt(now) {
-            tracing::debug!(
-                peer = %hex::encode(peer_hash),
-                "postponing peer sync due to previous failures"
-            );
-            return;
-        }
-        if !peer.stamp_costs_known() {
-            tracing::debug!(
-                peer = %hex::encode(peer_hash),
-                "postponing peer sync since its required stamp costs are not yet known"
-            );
-            return;
-        }
-        if let Some((_, value)) = peer.peering_key
-            && value < peer.peering_cost
-        {
-            // A key short of the peer's cost is dropped and regenerated.
-            tracing::warn!(
-                peer = %hex::encode(peer_hash),
-                value,
-                required = peer.peering_cost,
-                "peering key value is below what the peer requires, scheduling regeneration"
-            );
-            peer.peering_key = None;
-        }
-        if peer.peering_cost != 0.0 && !peer.peering_key_ready() {
-            tracing::debug!(
-                peer = %hex::encode(peer_hash),
-                "postponing peer sync since a peering key has not been generated yet"
-            );
-            self.spawn_peering_key_job(peer_hash);
-            return;
-        }
-        let (response_tx, response_rx) = oneshot::channel();
-        if self
-            .transport_tx
-            .try_send(TransportMessage::Rpc {
-                query: TransportQuery::HasPath { dest: peer_hash },
-                response_tx,
-            })
-            .is_ok()
-        {
-            self.peer_path_checks.insert(
-                peer_hash,
-                PeerPathCheck {
-                    response: Some(response_rx),
-                    grace_until: None,
-                },
-            );
-        }
-    }
-
-    fn spawn_peering_key_job(&mut self, peer_hash: [u8; 16]) {
-        if self.peering_key_jobs.contains(&peer_hash) {
-            return;
-        }
-        let Some(peer_identity_hash) = recall_identity_hash(&self.known_identities, &peer_hash)
-        else {
-            self.recall_identity(peer_hash);
-            return;
-        };
-        let Some(peer) = self.router.peers.get(&peer_hash) else {
-            return;
-        };
-        let peering_cost = peer.peering_cost;
-        let local_identity_hash = self.identity.hash;
-        let result_tx = self.peering_key_result_tx.clone();
-        self.peering_key_jobs.insert(peer_hash);
-        tokio::spawn(async move {
-            let result = tokio::task::spawn_blocking(move || {
-                generate_peering_key_job(
-                    peer_hash,
-                    peering_cost,
-                    peer_identity_hash,
-                    local_identity_hash,
-                )
-            })
-            .await
-            .unwrap_or(PeeringKeyWorkerResult {
-                peer_hash,
-                peering_cost,
-                peering_key: None,
-            });
-            let _ = result_tx.send(result).await;
-        });
-    }
-
-    /// Without a path, request one and wait `PATH_REQUEST_GRACE` before
-    /// checking again; a path still missing defers the sync (`LXMPeer.sync()`).
-    fn drive_peer_path_checks(&mut self, now: f64) {
-        let mut ready = Vec::new();
-        let mut failed = Vec::new();
-        for (peer_hash, check) in &mut self.peer_path_checks {
-            if let Some(response) = check.response.as_mut() {
-                let has_path = match response.try_recv() {
-                    Err(oneshot::error::TryRecvError::Empty) => continue,
-                    Ok(TransportQueryResponse::BoolResult(has_path)) => has_path,
-                    _ => false,
-                };
-                check.response = None;
-                if has_path {
-                    ready.push(*peer_hash);
-                } else if check.grace_until.is_some() {
-                    failed.push(*peer_hash);
-                } else {
-                    tracing::debug!(
-                        peer = %hex::encode(peer_hash),
-                        "no path to peer exists, requesting"
-                    );
-                    // LXMPeer.sync asks through the debounced LXMRouter.request_path.
-                    if self.router.request_path(*peer_hash, &self.medium, now) {
-                        queue_path_request(&self.transport_tx, *peer_hash, false, "peer sync");
-                    }
-                    check.grace_until = Some(now + lxmf_core::constants::PATH_REQUEST_GRACE);
-                }
-            } else if check.grace_until.is_some_and(|until| now >= until) {
-                let (response_tx, response_rx) = oneshot::channel();
-                if self
-                    .transport_tx
-                    .try_send(TransportMessage::Rpc {
-                        query: TransportQuery::HasPath { dest: *peer_hash },
-                        response_tx,
-                    })
-                    .is_ok()
-                {
-                    check.response = Some(response_rx);
-                } else {
-                    failed.push(*peer_hash);
-                }
-            }
-        }
-        for peer_hash in failed {
-            self.peer_path_checks.remove(&peer_hash);
-            if let Some(peer) = self.router.peers.get_mut(&peer_hash) {
-                peer.path_request_failed(now);
-                self.peer_journal.peers.insert(peer_hash);
-                tracing::debug!(
-                    peer = %hex::encode(peer_hash),
-                    "path request was not answered, retrying peer sync later"
-                );
-            }
-        }
-        for peer_hash in ready {
-            self.peer_path_checks.remove(&peer_hash);
-            self.start_peer_sync(peer_hash);
-        }
-    }
-
-    /// The link half of Python `LXMPeer.sync()`, once a path exists.
-    fn start_peer_sync(&mut self, peer_hash: [u8; 16]) {
-        let Some(node) = self.propagation_node.clone() else {
-            return;
-        };
-        if recall_identity_hash(&self.known_identities, &peer_hash).is_none() {
-            self.recall_identity(peer_hash);
-            tracing::error!(
-                peer = %hex::encode(peer_hash),
-                "could not request sync to peer since its identity could not be recalled"
-            );
-            return;
-        }
-        let Some(peer) = self.router.peers.get_mut(&peer_hash) else {
-            return;
-        };
-        if peer.unhandled_message_count() == 0 {
-            tracing::debug!(
-                peer = %hex::encode(peer_hash),
-                "sync requested, but no unhandled messages exist for peer"
-            );
-            return;
-        }
-        let sync = PeerSync::spawn(
-            PeerSyncContext {
-                transport_tx: self.transport_tx.clone(),
-                identity: self.identity.clone(),
-                propagation_node: node,
-            },
-            OutboundOfferPolicy::from(&*peer),
-        );
-        peer.begin_sync();
-        self.peer_syncs.insert(peer_hash, sync);
-    }
-
-    /// Python `propagation_resource_concluded()` autopeers an identified,
-    /// unpeered remote from its recalled propagation node announce.
-    fn recall_sync_autopeer(&mut self, peer_hash: [u8; 16]) {
-        if !self.config.autopeer
-            || self.router.peers.contains_key(&peer_hash)
-            || self.sync_autopeer_recalls.contains_key(&peer_hash)
-        {
-            return;
-        }
-        let (recalled_tx, recalled) = oneshot::channel();
-        let (hops_tx, hops) = oneshot::channel();
-        let asked = self
-            .transport_tx
-            .try_send(TransportMessage::Rpc {
-                query: TransportQuery::RecallDestination { dest: peer_hash },
-                response_tx: recalled_tx,
-            })
-            .is_ok()
-            && self
-                .transport_tx
-                .try_send(TransportMessage::Rpc {
-                    query: TransportQuery::HopsTo { dest: peer_hash },
-                    response_tx: hops_tx,
-                })
-                .is_ok();
-        if asked {
-            self.sync_autopeer_recalls
-                .insert(peer_hash, SyncAutopeerRecall { recalled, hops });
-        }
-    }
-
-    fn drain_sync_autopeer_recalls(&mut self) {
-        let mut answered = Vec::new();
-        for (peer_hash, recall) in &mut self.sync_autopeer_recalls {
-            // Reticulum answers in the order asked: the hop count comes last.
-            let hops = match recall.hops.try_recv() {
-                Err(oneshot::error::TryRecvError::Empty) => continue,
-                Ok(TransportQueryResponse::IntResult(hops)) => u8::try_from(hops).ok(),
-                _ => None,
-            };
-            let recalled = match recall.recalled.try_recv() {
-                Ok(TransportQueryResponse::RecalledDestination(recalled)) => recalled,
-                _ => None,
-            };
-            answered.push((*peer_hash, recalled, hops));
-        }
-        for (peer_hash, recalled, hops) in answered {
-            self.sync_autopeer_recalls.remove(&peer_hash);
-            let Some(recalled) = recalled else {
-                continue;
-            };
-            // `Transport.hops_to`: the path's hops, never the remembered
-            // announce's, which may be older than the path or unknown.
-            let hops = hops.unwrap_or(rns_transport::constants::PATHFINDER_M);
-            let Some(pn) = recalled
-                .app_data
-                .as_deref()
-                .and_then(lxmf_core::handlers::parse_pn_announce_data)
-            else {
-                continue;
-            };
-            if !pn.node_state
-                || !self.config.autopeer
-                || self.router.peers.contains_key(&peer_hash)
-                || usize::from(hops) > self.router.config.ext.autopeer_maxdepth
-            {
-                continue;
-            }
-            self.learn_identity(&peer_hash, recalled.public_key);
-            tracing::debug!(
-                peer = %hex::encode(peer_hash),
-                "auto-peering with propagation node discovered via incoming sync"
-            );
-            if self.router.autopeer(AutopeerCandidate {
-                destination_hash: peer_hash,
-                timebase: pn.timebase as f64,
-                transfer_limit: Some(pn.transfer_limit.as_f64()),
-                sync_limit: Some(pn.sync_limit.as_f64()),
-                stamp_cost: Some(pn.stamp_cost),
-                stamp_flexibility: Some(pn.stamp_flex),
-                peering_cost: Some(pn.peering_cost),
-                hops: Some(hops),
-                metadata: Some(pn.peer_metadata()),
-            }) {
-                self.peer_added(peer_hash);
-            }
-        }
-    }
-
-    /// Drop loaded peers whose identity did not resolve in time
-    /// (Python `enable_propagation()`); static peers start over.
-    fn drive_peer_identity_resolution(&mut self, now: f64) {
-        if self.peer_identity_deadlines.is_empty() {
-            return;
-        }
-        let pending = self.peer_identity_deadlines.clone();
-        for (peer_hash, (wait, deadline)) in pending {
-            if self.known_identities.contains_key(&hex::encode(peer_hash))
-                || !self.router.peers.contains_key(&peer_hash)
-            {
-                self.peer_identity_deadlines.remove(&peer_hash);
-            } else if deadline.is_none() {
-                self.peer_identity_deadlines
-                    .insert(peer_hash, (wait, Some(now + wait)));
-                queue_path_request(&self.transport_tx, peer_hash, false, "loaded peer");
-                self.recall_identity(peer_hash);
-            } else if deadline.is_some_and(|deadline| now >= deadline) {
-                self.peer_identity_deadlines.remove(&peer_hash);
-                tracing::debug!(
-                    peer = %hex::encode(peer_hash),
-                    "peer could not be loaded, because its identity could not be recalled"
-                );
-                self.router.peers.remove(&peer_hash);
-                self.forget_peer(&peer_hash);
-                if self.router.static_peers.contains(&peer_hash) {
-                    let mut peer = LxmPeer::new(peer_hash);
-                    peer.is_static = true;
-                    self.router.peers.insert(peer_hash, peer);
-                    self.peer_added(peer_hash);
-                    queue_path_request(&self.transport_tx, peer_hash, false, "static peer");
-                }
-            } else if !self.identity_recalls.contains_key(&peer_hash) {
-                self.recall_identity(peer_hash);
             }
         }
     }
@@ -3806,109 +2978,11 @@ impl LxmdRunner {
         }
     }
 
-    /// Advance callback-driven propagation peer synchronization independently
-    /// from the four-second router maintenance job loop.
+    /// Advance peer syncs and download commits between the four-second ticks.
     fn drive_propagation_sync(&mut self) {
         self.poll_download_commits();
-        let now = now_f64();
-        self.drive_peer_path_checks(now);
-        let mut finished = Vec::new();
-        let mut resync = Vec::new();
-        let mut unpeered = Vec::new();
-        for (peer_hash, sync) in &mut self.peer_syncs {
-            let Some(peer) = self.router.peers.get_mut(peer_hash) else {
-                finished.push(*peer_hash);
-                continue;
-            };
-            while let Some(event) = sync.try_next_event() {
-                let result = match event {
-                    PeerSyncEvent::Handled(handled) => {
-                        for transient_id in &handled {
-                            peer.add_handled_message(transient_id);
-                        }
-                        self.peer_journal.peers.insert(*peer_hash);
-                        self.peer_journal.ids.extend(handled);
-                        continue;
-                    }
-                    PeerSyncEvent::Dropped(dropped) => {
-                        for transient_id in &dropped {
-                            peer.remove_unhandled_message(transient_id);
-                        }
-                        self.peer_journal.peers.insert(*peer_hash);
-                        self.peer_journal.ids.extend(dropped);
-                        continue;
-                    }
-                    PeerSyncEvent::Established {
-                        link_id,
-                        establishment_rate,
-                    } => {
-                        // Python link_established() and the LINK_READY branch of sync().
-                        peer.link_established(link_id, establishment_rate);
-                        self.peer_journal.peers.insert(*peer_hash);
-                        continue;
-                    }
-                    PeerSyncEvent::Terminal(result) => result,
-                };
-                finished.push(*peer_hash);
-                peer.link_closed();
-                match result.state {
-                    PeerSyncTerminalState::Complete => {
-                        peer.offered = peer.offered.saturating_add(result.offered);
-                        peer.outgoing = peer.outgoing.saturating_add(result.outgoing);
-                        peer.tx_bytes = peer.tx_bytes.saturating_add(result.tx_bytes);
-                        if let Some(rate) = result.sync_transfer_rate {
-                            peer.sync_transfer_rate = rate;
-                        }
-                        if result.outgoing > 0 {
-                            peer.heard();
-                            if peer.sync_strategy == lxmf_core::constants::SyncStrategy::Persistent
-                                && peer.unhandled_message_count() > 0
-                            {
-                                resync.push(result.peer_hash);
-                            }
-                        }
-                        peer.sync_complete();
-                        if result.generation_exhausted
-                            && let Some(generation) = result.offer_generation
-                        {
-                            peer.mark_offer_generation_processed(generation);
-                        }
-                    }
-                    PeerSyncTerminalState::NoPath => {
-                        // LXMPeer.sync: no link was made; begin_sync already applied the backoff step.
-                        peer.state = lxmf_core::constants::PeerState::Idle;
-                        peer.alive = false;
-                    }
-                    PeerSyncTerminalState::Throttled => {
-                        // LXMPeer.offer_response postpones by the class constant, not the configured throttle.
-                        peer.state = lxmf_core::constants::PeerState::Idle;
-                        peer.currently_transferring_messages = None;
-                        peer.next_sync_attempt =
-                            now + lxmf_core::constants::PN_STAMP_THROTTLE as f64;
-                    }
-                    PeerSyncTerminalState::NoAccess => {
-                        unpeered.push(result.peer_hash);
-                    }
-                    PeerSyncTerminalState::Failed => {
-                        peer.sync_failed();
-                    }
-                }
-                self.peer_journal.peers.insert(result.peer_hash);
-                break;
-            }
-        }
-        for peer_hash in finished {
-            self.peer_syncs.remove(&peer_hash);
-        }
-        for peer_hash in unpeered {
-            // LXMRouter.unpeer drops the live peering only.
-            tracing::info!(peer = %hex::encode(peer_hash), "remote denied access, broke peering");
-            self.router.remove_peer(&peer_hash);
-            self.delete_peer_record(&peer_hash);
-        }
-        // Python resource_concluded(): a persistent peer with messages left syncs again.
-        for peer_hash in resync {
-            self.attempt_peer_sync(peer_hash, now);
+        if let Some(peering) = self.peering.as_mut() {
+            peering.poll(&mut self.router, &self.medium, now_f64());
         }
     }
 
@@ -4200,24 +3274,17 @@ impl LxmdRunner {
 
         self.drain_control_commands();
         self.drain_identity_recalls();
-        self.drain_peering_key_results();
-        self.drain_sync_autopeer_recalls();
-        self.drive_peer_identity_resolution(now);
-        self.run_peer_jobs(now);
+        if let Some(peering) = self.peering.as_mut() {
+            peering.tick(&mut self.router, &self.medium, now);
+        }
         self.drain_backchannel_events();
 
         self.router.process_deferred_stamps();
         self.run_outbound();
         // Advance the router jobloop counters (transient-cache cleaning, store
         // cull, peer rotation at Python cadences). `process_outbound_with_direct`
-        // does not drive these.
-        let peers_before = self.router.peers.keys().copied().collect::<Vec<_>>();
+        // does not drive these; peering forgets rotated peers on its next poll.
         self.router.run_jobs_tick();
-        for peer_hash in peers_before {
-            if !self.router.peers.contains_key(&peer_hash) {
-                self.forget_peer(&peer_hash);
-            }
-        }
 
         if let Some(ref mut links) = self.delivery_links {
             for result in links.tick() {
@@ -4232,7 +3299,6 @@ impl LxmdRunner {
         }
 
         self.drive_propagation_sync();
-        self.drive_peer_commit(now);
 
         // Drive propagation client (download from node)
         let mut downloaded_messages = Vec::new();
@@ -4468,75 +3534,17 @@ impl LxmdRunner {
                 if let Some(policy) = AdvertisedNodePolicy::from_announce(data, now_f64()) {
                     self.node_policies.insert(event.destination_hash, policy);
                 }
-                let is_static = self.router.static_peers.contains(&event.destination_hash);
-                let previous_offer_constraints = self
-                    .router
-                    .peers
-                    .get(&event.destination_hash)
-                    .map(PeerOfferConstraints::from);
-                let static_observation = is_static
-                    && (!event.is_path_response
-                        || self
-                            .router
-                            .peers
-                            .get(&event.destination_hash)
-                            .is_some_and(|peer| !peer.stamp_costs_known()));
-                let autopeer_observation =
-                    !is_static && self.config.autopeer && !event.is_path_response;
-                let mut peer_changed = false;
-                let mut peer_removed = false;
-                if static_observation || (autopeer_observation && pn.node_state) {
-                    let had_peer = self.router.peers.contains_key(&event.destination_hash);
-                    peer_changed = self.router.autopeer(AutopeerCandidate {
-                        destination_hash: event.destination_hash,
-                        timebase: pn.timebase as f64,
-                        transfer_limit: Some(pn.transfer_limit.as_f64().trunc()),
-                        sync_limit: Some(pn.sync_limit.as_f64().trunc()),
-                        stamp_cost: Some(pn.stamp_cost),
-                        stamp_flexibility: Some(pn.stamp_flex),
-                        peering_cost: Some(pn.peering_cost),
-                        hops: Some(event.hops),
-                        metadata: Some(pn.peer_metadata()),
-                    });
-                    peer_removed =
-                        had_peer && !self.router.peers.contains_key(&event.destination_hash);
-                    if !had_peer && self.router.peers.contains_key(&event.destination_hash) {
-                        self.peer_added(event.destination_hash);
-                    }
-                } else if autopeer_observation
-                    && !pn.node_state
-                    && self
-                        .router
-                        .peers
-                        .get(&event.destination_hash)
-                        .is_some_and(|peer| {
-                            !peer.is_static && pn.timebase as f64 >= peer.peering_timebase
-                        })
-                {
-                    self.router.remove_peer(&event.destination_hash);
-                    peer_removed = true;
-                }
-
-                if peer_removed {
-                    self.forget_peer(&event.destination_hash);
-                } else if peer_changed {
-                    let offer_constraints_changed =
-                        previous_offer_constraints.is_some_and(|previous| {
-                            self.router
-                                .peers
-                                .get(&event.destination_hash)
-                                .map(PeerOfferConstraints::from)
-                                != Some(previous)
-                        });
-                    if offer_constraints_changed
-                        && self.cancel_peer_sync(&event.destination_hash)
-                        && let Some(peer) = self.router.peers.get_mut(&event.destination_hash)
-                    {
-                        peer.link_closed();
-                    }
-                    if self.router.peers.contains_key(&event.destination_hash) {
-                        self.peer_journal.peers.insert(event.destination_hash);
-                    }
+                if let Some(peering) = self.peering.as_mut() {
+                    peering.on_propagation_announce(
+                        &mut self.router,
+                        PropagationAnnounce {
+                            destination_hash: event.destination_hash,
+                            public_key: event.public_key.as_ref(),
+                            app_data: data,
+                            hops: event.hops,
+                            is_path_response: event.is_path_response,
+                        },
+                    );
                 }
                 tracing::debug!(
                     dest = %dest_hex,
@@ -4614,12 +3622,7 @@ impl LxmdRunner {
         }
 
         while let Ok(result) = self.prop_store_commit_rx.try_recv() {
-            apply_propagation_store_commit(
-                &mut self.router,
-                &mut self.peer_journal,
-                &mut self.peer_distribution_queue,
-                result,
-            );
+            apply_propagation_store_commit(&mut self.router, self.peering.as_mut(), result);
         }
 
         while let Ok(served) = self.client_propagation_served_rx.try_recv() {
@@ -4826,15 +3829,16 @@ impl LxmdRunner {
                 )
             })
             .collect::<Vec<_>>();
-        if let PropagationStoreWriteOrigin::Peer(peer_hash) = write_origin {
-            self.recall_sync_autopeer(peer_hash);
+        if let PropagationStoreWriteOrigin::Peer(peer_hash) = write_origin
+            && let Some(peering) = self.peering.as_mut()
+        {
+            peering.on_peer_resource_concluded(&self.router, peer_hash);
         }
         let reserved = write_plans.len();
         if write_plans.is_empty() {
             apply_propagation_store_commit(
                 &mut self.router,
-                &mut self.peer_journal,
-                &mut self.peer_distribution_queue,
+                self.peering.as_mut(),
                 PropagationStoreCommitResult {
                     origin: write_origin,
                     accounted,
@@ -4920,8 +3924,7 @@ impl LxmdRunner {
         tracing::debug!(link_id=%hex::encode(result.link_id),stored=result.stored,rejected=result.rejected,malformed=result.malformed,"propagation packet admission completed");
         apply_propagation_store_commit(
             &mut self.router,
-            &mut self.peer_journal,
-            &mut self.peer_distribution_queue,
+            self.peering.as_mut(),
             PropagationStoreCommitResult {
                 origin: PropagationStoreWriteOrigin::Client,
                 accounted: std::mem::take(&mut result.accounted),
@@ -6900,8 +5903,7 @@ pub(crate) async fn main() {
             Some(result) = runner.prop_store_commit_rx.recv() => {
                 apply_propagation_store_commit(
                     &mut runner.router,
-                    &mut runner.peer_journal,
-                    &mut runner.peer_distribution_queue,
+                    runner.peering.as_mut(),
                     result,
                 );
                 runner.drain_link_packets();
@@ -6963,12 +5965,7 @@ pub(crate) async fn main() {
         }
     }
     while let Ok(result) = runner.prop_store_commit_rx.try_recv() {
-        apply_propagation_store_commit(
-            &mut runner.router,
-            &mut runner.peer_journal,
-            &mut runner.peer_distribution_queue,
-            result,
-        );
+        apply_propagation_store_commit(&mut runner.router, runner.peering.as_mut(), result);
     }
     if let Some(task) = runner.checkpoint_task.take() {
         let _ = task.task.await;
@@ -6993,8 +5990,9 @@ pub(crate) async fn main() {
             one_shot_status = Some(1);
         }
     }
-    runner.drain_peering_key_results();
-    runner.save_peers_at_exit().await;
+    if let Some(peering) = runner.peering.as_mut() {
+        peering.save_at_exit(&mut runner.router, now_f64()).await;
+    }
     runner.merge_processed_ids();
     if let Err(e) = runner.router.save_state(&runner.data_dir) {
         tracing::warn!("Failed to save router state on shutdown: {e}");
@@ -7426,193 +6424,6 @@ mod tests {
             runner.known_identities.get(&node_hex),
             Some(&node.get_public_key())
         );
-    }
-
-    /// A key below the peer's quantized peering cost is dropped, and the sync
-    /// waits for a new one; a key the peer would accept is kept.
-    #[tokio::test]
-    async fn a_peering_key_short_of_the_cost_is_dropped_before_a_sync() {
-        let temp = tempfile::tempdir().unwrap();
-        initialize_storage_namespace(temp.path()).unwrap();
-        let (tx, _rx) = mpsc::channel(1024);
-        let mut runner = LxmdRunner::new(DaemonConfig::default(), temp.path(), tx, None).unwrap();
-        let peer_hash = [0x78; 16];
-        let mut peer = LxmPeer::new(peer_hash);
-        peer.alive = true;
-        peer.last_heard = now_f64();
-        peer.stamp_cost = Some(22.5);
-        peer.stamp_cost_flexibility = Some(3.0);
-        peer.peering_cost = 23.2;
-        peer.peering_key = Some(([0x5A; 32], 23.19921875));
-        assert!(peer.peering_key_ready(), "23.2 validates at 5939/256");
-        peer.peering_key = Some(([0x5A; 32], 23.1953125));
-        runner.router.peers.insert(peer_hash, peer);
-
-        runner.attempt_peer_sync(peer_hash, now_f64());
-        assert_eq!(runner.router.peers[&peer_hash].peering_key, None);
-        assert!(runner.peer_journal.peers.contains(&peer_hash));
-        assert!(!runner.peer_path_checks.contains_key(&peer_hash));
-    }
-
-    /// Python `LXMPeer.sync()`: with no path a sync requests one and waits
-    /// `PATH_REQUEST_GRACE`; a path still missing defers the sync without a link.
-    #[tokio::test]
-    async fn peer_sync_without_a_path_requests_one_and_backs_off_without_a_link() {
-        let temp = tempfile::tempdir().unwrap();
-        initialize_storage_namespace(temp.path()).unwrap();
-        let (tx, mut rx) = mpsc::channel(1024);
-        let mut runner = LxmdRunner::new(DaemonConfig::default(), temp.path(), tx, None).unwrap();
-        while rx.try_recv().is_ok() {}
-        let peer_hash = [0x77; 16];
-        let mut peer = LxmPeer::new(peer_hash);
-        peer.alive = true;
-        peer.last_heard = now_f64();
-        peer.stamp_cost = Some(0.0);
-        peer.stamp_cost_flexibility = Some(0.0);
-        peer.peering_cost = 0.0;
-        peer.add_unhandled_message(&[0x31; 32]);
-        runner.router.peers.insert(peer_hash, peer);
-
-        let answer_no_path = |rx: &mut mpsc::Receiver<TransportMessage>| {
-            let mut requested_path = false;
-            while let Ok(message) = rx.try_recv() {
-                match message {
-                    TransportMessage::Rpc {
-                        query: TransportQuery::HasPath { dest },
-                        response_tx,
-                    } if dest == peer_hash => {
-                        let _ = response_tx.send(TransportQueryResponse::BoolResult(false));
-                    }
-                    TransportMessage::RequestPath { destination_hash } => {
-                        assert_eq!(destination_hash, peer_hash);
-                        requested_path = true;
-                    }
-                    TransportMessage::SendLinkRequest { .. } => {
-                        panic!("link opened without a path")
-                    }
-                    _ => {}
-                }
-            }
-            requested_path
-        };
-
-        let now = now_f64();
-        runner.attempt_peer_sync(peer_hash, now);
-        assert!(!answer_no_path(&mut rx));
-        runner.drive_peer_path_checks(now);
-        assert!(answer_no_path(&mut rx), "a path request is sent");
-        assert!(runner.peer_syncs.is_empty());
-
-        runner.drive_peer_path_checks(now + 1.0);
-        assert!(
-            runner.peer_path_checks.contains_key(&peer_hash),
-            "still within the grace"
-        );
-        let after_grace = now + lxmf_core::constants::PATH_REQUEST_GRACE;
-        runner.drive_peer_path_checks(after_grace);
-        answer_no_path(&mut rx);
-        runner.drive_peer_path_checks(after_grace);
-        assert!(runner.peer_syncs.is_empty());
-        let peer = &runner.router.peers[&peer_hash];
-        assert!(!peer.alive);
-        assert_eq!(
-            peer.sync_backoff,
-            lxmf_core::constants::SYNC_BACKOFF_STEP as f64
-        );
-        assert!(!answer_no_path(&mut rx));
-    }
-
-    /// Python `propagation_resource_concluded()` peers with an unpeered sender
-    /// whose recalled announce shows an enabled propagation node.
-    #[tokio::test]
-    async fn sync_from_unpeered_propagation_node_autopeers_from_recalled_announce() {
-        let node = Identity::new();
-        let app_data =
-            propagation_announce_app_data(&lxmf_core::handlers::PropagationNodeAnnounceData::new(
-                true, 256, 10240, 16.0, 3.0, 18.0,
-            ));
-        let (announce, node_hex) = lxmf_announce(&node, "lxmf.propagation", Some(&app_data));
-        let (tx, _driver) = transport_that_heard(&announce).await;
-        let temp = tempfile::tempdir().unwrap();
-        initialize_storage_namespace(temp.path()).unwrap();
-        let mut runner = LxmdRunner::new(DaemonConfig::default(), temp.path(), tx, None).unwrap();
-        let node_hash: [u8; 16] = hex::decode(&node_hex).unwrap().try_into().unwrap();
-
-        runner.recall_sync_autopeer(node_hash);
-        let deadline = Instant::now() + Duration::from_secs(5);
-        while !runner.router.peers.contains_key(&node_hash) {
-            assert!(Instant::now() < deadline, "the sending node is peered");
-            runner.drain_sync_autopeer_recalls();
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
-        assert!(runner.router.peers[&node_hash].autopeered);
-    }
-
-    /// `propagation_resource_concluded()` reads `Transport.hops_to`: the hops of
-    /// the remembered announce, which a restored destination may not carry,
-    /// decide nothing.
-    #[tokio::test]
-    async fn sync_autopeering_goes_by_the_path_hops_not_the_recalled_announce() {
-        let app_data =
-            propagation_announce_app_data(&lxmf_core::handlers::PropagationNodeAnnounceData::new(
-                true, 256, 10240, 16.0, 3.0, 18.0,
-            ));
-        // (hops of the path, hops of the recalled announce and whether known, peered)
-        let cases = [
-            (rns_transport::constants::PATHFINDER_M, 0, false, false),
-            (rns_transport::constants::PATHFINDER_M, 1, true, false),
-            (2, 0, false, true),
-            (2, 9, true, true),
-        ];
-        for (path_hops, announce_hops, hops_known, peered) in cases {
-            let node = Identity::new();
-            let node_hash = [path_hops, announce_hops, u8::from(hops_known), 7].repeat(4);
-            let node_hash: [u8; 16] = node_hash.try_into().unwrap();
-            let temp = tempfile::tempdir().unwrap();
-            initialize_storage_namespace(temp.path()).unwrap();
-            let (tx, mut rx) = mpsc::channel(64);
-            let mut runner =
-                LxmdRunner::new(DaemonConfig::default(), temp.path(), tx, None).unwrap();
-            while rx.try_recv().is_ok() {}
-
-            runner.recall_sync_autopeer(node_hash);
-            runner.drain_sync_autopeer_recalls();
-            assert!(runner.router.peers.is_empty(), "nothing is answered yet");
-            let mut asked = Vec::new();
-            while let Ok(message) = rx.try_recv() {
-                let TransportMessage::Rpc { query, response_tx } = message else {
-                    continue;
-                };
-                match query {
-                    TransportQuery::RecallDestination { dest } if dest == node_hash => {
-                        let mut entry =
-                            rns_transport::messages::RecalledDestinationRpcEntry::default();
-                        entry.dest_hash = node_hash;
-                        entry.public_key = node.get_public_key();
-                        entry.app_data = Some(app_data.clone());
-                        entry.hops = announce_hops;
-                        entry.hops_known = hops_known;
-                        let _ = response_tx
-                            .send(TransportQueryResponse::RecalledDestination(Some(entry)));
-                        asked.push("recall");
-                    }
-                    TransportQuery::HopsTo { dest } if dest == node_hash => {
-                        let _ = response_tx
-                            .send(TransportQueryResponse::IntResult(i64::from(path_hops)));
-                        asked.push("hops");
-                    }
-                    _ => {}
-                }
-            }
-            assert_eq!(asked, ["recall", "hops"]);
-            runner.drain_sync_autopeer_recalls();
-            assert!(runner.sync_autopeer_recalls.is_empty());
-            assert_eq!(
-                runner.router.peers.contains_key(&node_hash),
-                peered,
-                "path hops {path_hops}, announce hops {announce_hops} (known: {hops_known})"
-            );
-        }
     }
 
     /// A destination restored from a store that does not carry its announce's
@@ -8304,19 +7115,36 @@ mod tests {
         assert_eq!(kept[1], 1u32.to_be_bytes());
     }
 
-    #[test]
-    fn propagation_accounting_counts_duplicates_and_distributes_only_new_entries() {
+    #[tokio::test]
+    async fn propagation_accounting_counts_duplicates() {
+        let temp = tempfile::tempdir().unwrap();
         let peer_hash = [0x21; 16];
         let first_id = [0x31; 32];
         let second_id = [0x32; 32];
         let mut router = LxmRouter::new(Default::default());
+        let node = Arc::new(Mutex::new(
+            PropagationNode::with_storage(
+                PropagationNodeConfig::default(),
+                [0xAA; 16],
+                temp.path().join("store"),
+            )
+            .unwrap(),
+        ));
+        let mut peering = PropagationPeering::open(
+            PeerSyncContext {
+                transport_tx: mpsc::channel(1).0,
+                identity: Identity::new(),
+                propagation_node: node,
+            },
+            &mut router,
+            now_f64(),
+        )
+        .unwrap();
         router.peers.insert(peer_hash, LxmPeer::new(peer_hash));
-        let mut distribution = Vec::new();
 
         apply_propagation_store_commit(
             &mut router,
-            &mut PeerJournal::default(),
-            &mut distribution,
+            Some(&mut peering),
             PropagationStoreCommitResult {
                 origin: PropagationStoreWriteOrigin::Peer(peer_hash),
                 accounted: vec![(first_id, 120), (second_id, 180)],
@@ -8328,13 +7156,11 @@ mod tests {
         assert_eq!(peer.rx_bytes, 300);
         assert!(peer.handled_messages.contains(&first_id));
         assert!(peer.handled_messages.contains(&second_id));
-        assert_eq!(distribution, vec![(first_id, Some(peer_hash))]);
         assert!(router.propagation_store.is_locally_processed(&first_id));
 
         apply_propagation_store_commit(
             &mut router,
-            &mut PeerJournal::default(),
-            &mut distribution,
+            Some(&mut peering),
             PropagationStoreCommitResult {
                 origin: PropagationStoreWriteOrigin::Client,
                 accounted: vec![([0x41; 32], 64), ([0x41; 32], 64)],
@@ -8342,7 +7168,6 @@ mod tests {
             },
         );
         assert_eq!(router.client_propagation_messages_received, 2);
-        assert_eq!(distribution.last(), Some(&([0x41; 32], None)));
     }
 
     #[tokio::test]
@@ -8360,7 +7185,7 @@ mod tests {
             .unwrap(),
         ));
         runner.propagation_node = Some(Arc::clone(&node));
-        let mut blob = vec![0x42; 16 + 64];
+        let mut blob = vec![0x42; 16 + 128];
         let transient_id = rns_crypto::sha::full_hash(&blob);
         blob.extend_from_slice(&[0; 32]);
         runner
@@ -9171,24 +7996,6 @@ mod tests {
     }
 
     #[test]
-    fn peer_key_worker_binds_remote_identity_before_local_identity() {
-        let remote_identity = [0x21; 16];
-        let local_identity = [0x43; 16];
-        let result = generate_peering_key_job([0x65; 16], 1.0, remote_identity, local_identity);
-        let (key, value) = result.peering_key.expect("cost-one key");
-        assert!(value >= 1.0);
-
-        let mut peering_id = [0u8; 32];
-        peering_id[..16].copy_from_slice(&remote_identity);
-        peering_id[16..].copy_from_slice(&local_identity);
-        assert!(lxmf_core::stamper::validate_peering_key(
-            &peering_id,
-            &key,
-            1.0
-        ));
-    }
-
-    #[test]
     fn pn_validation_worker_enforces_client_batch_authorization() {
         let wrapper = pn_test_wrapper(vec![pn_test_entry(0), pn_test_entry(1)]);
         let result = validate_pn_resource_job(
@@ -9340,302 +8147,5 @@ mod tests {
             0.0,
         );
         assert_eq!(result.outcome, PnValidationOutcome::Failed);
-    }
-
-    /// A propagation runner whose store holds `entries` messages and whose
-    /// peers have all handled them, committed to `peers.db`.
-    async fn committed_peer_runner(
-        dir: &Path,
-        entries: usize,
-        peers: &[[u8; 16]],
-    ) -> (LxmdRunner, Vec<[u8; 32]>, mpsc::Receiver<TransportMessage>) {
-        initialize_storage_namespace(dir).unwrap();
-        let (tx, rx) = mpsc::channel(4096);
-        let mut runner = LxmdRunner::new(DaemonConfig::default(), dir, tx, None).unwrap();
-        let mut node = PropagationNode::with_storage(
-            PropagationNodeConfig {
-                min_stamp_cost: 0.0,
-                ..PropagationNodeConfig::default()
-            },
-            [0xAA; 16],
-            dir.join("store"),
-        )
-        .unwrap();
-        let ids = (0..entries)
-            .map(|i| store_test_message(&mut node, i))
-            .collect::<Vec<_>>();
-        runner.peer_store = Some(node.open_peer_store().unwrap().unwrap());
-        runner.propagation_node = Some(Arc::new(Mutex::new(node)));
-        for hash in peers {
-            let mut peer = LxmPeer::new(*hash);
-            peer.heard();
-            for id in &ids {
-                peer.add_handled_message(id);
-            }
-            runner.router.peers.insert(*hash, peer);
-            runner.peer_journal.peers.insert(*hash);
-        }
-        runner.peer_journal.ids.extend(ids.iter().copied());
-        commit_peer_state(&mut runner).await;
-        (runner, ids, rx)
-    }
-
-    fn store_test_message(node: &mut PropagationNode, index: usize) -> [u8; 32] {
-        let mut data = vec![0xDD; 16];
-        data.extend_from_slice(format!("peer state test message {index}").as_bytes());
-        data.resize(160, 0x5A);
-        let mut stamped = data.clone();
-        stamped.extend_from_slice(&[0; 32]);
-        let blob = lxmf_core::propagation_node::ValidatedOpaquePropagationBlob::validate(
-            stamped.into(),
-            0.0,
-        )
-        .unwrap();
-        let (transient_id, value) = (blob.transient_id(), blob.stamp_value());
-        assert!(node.accept_stamped_propagated_blob(&data, &[0; 32], value));
-        transient_id
-    }
-
-    /// Run the pending journal's commit to completion.
-    async fn commit_peer_state(runner: &mut LxmdRunner) {
-        runner.peer_journal.urgent = true;
-        let now = now_f64();
-        runner.drive_peer_commit(now);
-        let task = runner.peer_commit_task.as_mut().expect("a commit started");
-        (&mut task.task).await.unwrap();
-        runner.drive_peer_commit(now);
-        assert!(runner.peer_commit_task.is_none());
-        assert!(runner.peer_journal.is_empty(), "the commit succeeded");
-    }
-
-    fn peer_wal_bytes(dir: &Path) -> u64 {
-        std::fs::metadata(dir.join("store").join("peers.db-wal")).map_or(0, |m| m.len())
-    }
-
-    fn assert_store_matches_peers(runner: &LxmdRunner) {
-        let node = runner.propagation_node.as_ref().unwrap().lock().unwrap();
-        let stored = node.open_peer_store().unwrap().unwrap().peers().unwrap();
-        assert_eq!(stored.len(), runner.router.peers.len());
-        for peer in stored {
-            let live = &runner.router.peers[&peer.destination_hash];
-            assert_eq!(peer.handled_messages, live.handled_messages);
-            assert_eq!(peer.unhandled_messages, live.unhandled_messages);
-        }
-    }
-
-    /// A new message on a backbone changes every peer, but only its own row
-    /// is written: not each peer's full set, as the per-peer files were.
-    #[tokio::test]
-    async fn a_new_message_commits_one_row_not_every_peer_set() {
-        let temp = tempfile::tempdir().unwrap();
-        let peers = (1..=8).map(|i| [i; 16]).collect::<Vec<_>>();
-        let (mut runner, ids, _rx) = committed_peer_runner(temp.path(), 500, &peers).await;
-        let full_sets = peers.len() * ids.len() * 32;
-        let wal_before = peer_wal_bytes(temp.path());
-
-        let new_id = {
-            let mut node = runner.propagation_node.as_ref().unwrap().lock().unwrap();
-            store_test_message(&mut node, ids.len())
-        };
-        runner.peer_distribution_queue.push((new_id, None));
-        runner.flush_peer_distribution_queue();
-        assert_eq!(runner.peer_journal.ids, HashSet::from([new_id]));
-
-        let last = runner.last_peer_commit;
-        runner.drive_peer_commit(last + PEER_STATE_COMMIT_INTERVAL - 1.0);
-        assert!(
-            runner.peer_commit_task.is_none(),
-            "changes wait for the interval"
-        );
-        runner.drive_peer_commit(last + PEER_STATE_COMMIT_INTERVAL);
-        let task = runner.peer_commit_task.as_mut().expect("commit due");
-        (&mut task.task).await.unwrap();
-        runner.drive_peer_commit(last + PEER_STATE_COMMIT_INTERVAL);
-        assert!(runner.peer_journal.is_empty());
-
-        let written = peer_wal_bytes(temp.path()) - wal_before;
-        assert!(
-            written < (full_sets / 10) as u64,
-            "one new message wrote {written} bytes; the peer files held {full_sets}"
-        );
-        assert_store_matches_peers(&runner);
-    }
-
-    #[tokio::test]
-    async fn an_idle_node_writes_no_peer_state() {
-        let temp = tempfile::tempdir().unwrap();
-        let (mut runner, _, _rx) =
-            committed_peer_runner(temp.path(), 20, &[[1; 16], [2; 16]]).await;
-        let wal_before = peer_wal_bytes(temp.path());
-        let last = runner.last_peer_commit;
-        runner.run_peer_sync_pass(last + 30.0);
-        runner.peer_journal.peers.clear();
-        runner.drive_peer_commit(last + 3.0 * PEER_STATE_COMMIT_INTERVAL);
-        assert!(runner.peer_commit_task.is_none());
-        assert_eq!(peer_wal_bytes(temp.path()), wal_before);
-    }
-
-    /// Every way lxmd changes a peer's sets reaches `peers.db`.
-    #[tokio::test]
-    async fn committed_peer_state_matches_the_live_peers() {
-        let temp = tempfile::tempdir().unwrap();
-        let (a, b, c) = ([1; 16], [2; 16], [3; 16]);
-        let (mut runner, ids, _rx) = committed_peer_runner(temp.path(), 10, &[a, b, c]).await;
-
-        // A message received from `a` is handled by it and queued for the others.
-        let (from_a, from_client) = {
-            let mut node = runner.propagation_node.as_ref().unwrap().lock().unwrap();
-            (
-                store_test_message(&mut node, 100),
-                store_test_message(&mut node, 101),
-            )
-        };
-        let mut distribution = Vec::new();
-        apply_propagation_store_commit(
-            &mut runner.router,
-            &mut runner.peer_journal,
-            &mut distribution,
-            PropagationStoreCommitResult {
-                origin: PropagationStoreWriteOrigin::Peer(a),
-                accounted: vec![(from_a, 160)],
-                committed: vec![(from_a, 160)],
-            },
-        );
-        runner.peer_distribution_queue.extend(distribution);
-        runner.peer_distribution_queue.push((from_client, None));
-        runner.flush_peer_distribution_queue();
-        // A sync to `b` hands over one message and drops another.
-        if let Some(peer) = runner.router.peers.get_mut(&b) {
-            peer.add_handled_message(&from_client);
-            peer.remove_unhandled_message(&from_a);
-        }
-        runner.peer_journal.peers.insert(b);
-        runner.peer_journal.ids.extend([from_client, from_a]);
-        // A handled ID whose message is not in the store is swept.
-        let gone = [0xEE; 32];
-        runner
-            .router
-            .peers
-            .get_mut(&c)
-            .unwrap()
-            .add_handled_message(&gone);
-        runner.peer_journal.ids.insert(gone);
-        commit_peer_state(&mut runner).await;
-        assert!(!runner.router.peers[&c].has_handled(&gone));
-
-        runner.router.remove_peer(&c);
-        runner.forget_peer(&c);
-        assert!(runner.peer_journal.urgent, "a removal commits at once");
-        commit_peer_state(&mut runner).await;
-
-        assert!(runner.router.peers[&a].has_handled(&from_a));
-        assert!(
-            runner.router.peers[&a]
-                .unhandled_messages
-                .contains(&from_client)
-        );
-        assert!(runner.router.peers[&b].has_handled(&from_client));
-        assert!(runner.router.peers[&b].has_handled(&ids[0]));
-        assert_store_matches_peers(&runner);
-    }
-
-    #[tokio::test]
-    async fn exit_commits_what_is_pending() {
-        let temp = tempfile::tempdir().unwrap();
-        let (mut runner, _, _rx) = committed_peer_runner(temp.path(), 5, &[[1; 16], [2; 16]]).await;
-        let new_id = {
-            let mut node = runner.propagation_node.as_ref().unwrap().lock().unwrap();
-            store_test_message(&mut node, 50)
-        };
-        runner.peer_distribution_queue.push((new_id, None));
-        runner.save_peers_at_exit().await;
-        assert!(runner.peer_journal.is_empty());
-        assert!(
-            runner.router.peers[&[1; 16]]
-                .unhandled_messages
-                .contains(&new_id)
-        );
-        assert_store_matches_peers(&runner);
-    }
-
-    /// A failed commit, urgent or not, waits for the next interval.
-    #[tokio::test]
-    async fn a_failed_commit_waits_for_the_next_interval() {
-        let temp = tempfile::tempdir().unwrap();
-        let (mut runner, _, _rx) = committed_peer_runner(temp.path(), 3, &[[1; 16]]).await;
-        let store = runner.peer_store.take().unwrap();
-        let (tx, result) = oneshot::channel();
-        tx.send((
-            store,
-            Err(lxmf_core::peer_store::PeerStoreError::Operation(
-                "disk full".into(),
-            )),
-        ))
-        .ok()
-        .unwrap();
-        runner.peer_commit_task = Some(PeerCommitTask {
-            result,
-            task: tokio::spawn(async {}),
-            journal: PeerJournal {
-                peers: HashSet::from([[1; 16]]),
-                urgent: true,
-                ..PeerJournal::default()
-            },
-        });
-        let now = runner.last_peer_commit + 1.0;
-        runner.drive_peer_commit(now);
-        assert!(runner.peer_commit_task.is_none(), "no immediate retry");
-        assert!(runner.peer_journal.peers.contains(&[1; 16]) && !runner.peer_journal.urgent);
-        assert!(runner.peer_store.is_some());
-
-        // With no store to reopen, an urgent change also waits.
-        runner.peer_store = None;
-        runner.propagation_node = Some(Arc::new(Mutex::new(PropagationNode::new(
-            PropagationNodeConfig::default(),
-            [0xAA; 16],
-        ))));
-        runner.peer_journal.urgent = true;
-        runner.drive_peer_commit(now + 1.0);
-        assert!(runner.peer_commit_task.is_none() && !runner.peer_journal.urgent);
-        assert_eq!(runner.last_peer_commit, now + 1.0);
-    }
-
-    /// A node with no other change still drops messages that left the store,
-    /// and a commit applies queued distribution first.
-    #[tokio::test]
-    async fn the_interval_sweeps_departed_messages_and_flushes_distribution() {
-        let temp = tempfile::tempdir().unwrap();
-        let (mut runner, ids, _rx) = committed_peer_runner(temp.path(), 3, &[[1; 16]]).await;
-        let departed = [0xEE; 32];
-        runner
-            .router
-            .peers
-            .get_mut(&[1; 16])
-            .unwrap()
-            .add_handled_message(&departed);
-        runner.tracked_peer_ids.insert(departed);
-        assert!(runner.peer_journal.is_empty());
-        let queued = ids[0];
-        runner
-            .router
-            .peers
-            .get_mut(&[1; 16])
-            .unwrap()
-            .handled_messages
-            .remove(&queued);
-        runner.peer_distribution_queue.push((queued, None));
-
-        let due = runner.last_peer_commit + PEER_STATE_COMMIT_INTERVAL;
-        runner.drive_peer_commit(due);
-        let task = runner
-            .peer_commit_task
-            .as_mut()
-            .expect("the sweep found work");
-        (&mut task.task).await.unwrap();
-        runner.drive_peer_commit(due);
-        assert!(runner.peer_distribution_queue.is_empty());
-        let peer = &runner.router.peers[&[1; 16]];
-        assert!(!peer.has_handled(&departed) && peer.unhandled_messages.contains(&queued));
-        assert_store_matches_peers(&runner);
     }
 }

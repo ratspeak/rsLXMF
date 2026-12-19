@@ -738,14 +738,12 @@ impl PropagationPeering {
         self.key_jobs.insert(peer_hash);
         tokio::spawn(async move {
             let result = tokio::task::spawn_blocking(move || {
-                let mut peer = LxmPeer::new(peer_hash);
-                peer.peering_cost = peering_cost;
-                let _ = peer.generate_peering_key(
-                    &peer_identity_hash,
-                    &local_identity_hash,
-                    &crate::stamper::StampControl::default(),
-                );
-                peer.peering_key
+                peering_key(
+                    peer_hash,
+                    peering_cost,
+                    peer_identity_hash,
+                    local_identity_hash,
+                )
             })
             .await
             .unwrap_or(None);
@@ -1193,6 +1191,23 @@ impl PropagationPeering {
         batch.complete_at(now);
         (batch, journal)
     }
+}
+
+/// `LXMPeer.generate_peering_key` over the peer's identity, then ours.
+fn peering_key(
+    peer_hash: [u8; 16],
+    peering_cost: f64,
+    peer_identity_hash: [u8; 16],
+    local_identity_hash: [u8; 16],
+) -> Option<([u8; 32], f64)> {
+    let mut peer = LxmPeer::new(peer_hash);
+    peer.peering_cost = peering_cost;
+    let _ = peer.generate_peering_key(
+        &peer_identity_hash,
+        &local_identity_hash,
+        &crate::stamper::StampControl::default(),
+    );
+    peer.peering_key
 }
 
 #[cfg(test)]

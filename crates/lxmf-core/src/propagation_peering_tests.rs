@@ -370,6 +370,15 @@ async fn the_interval_sweeps_departed_messages_and_flushes_distribution() {
     f.assert_store_matches_peers();
 }
 
+#[test]
+fn a_peering_key_binds_the_peer_identity_before_ours() {
+    let (remote, local) = ([0x21; 16], [0x43; 16]);
+    let (key, value) = peering_key([0x65; 16], 1.0, remote, local).expect("cost-one key");
+    assert!(value >= 1.0);
+    let peering_id = [remote, local].concat();
+    assert!(crate::stamper::validate_peering_key(&peering_id, &key, 1.0));
+}
+
 /// A key below the peer's quantized peering cost is dropped, and the sync
 /// waits for a new one; a key the peer would accept is kept.
 #[tokio::test]
