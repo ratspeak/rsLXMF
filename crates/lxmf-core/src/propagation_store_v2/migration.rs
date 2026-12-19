@@ -63,15 +63,18 @@ fn paths(legacy: &Path) -> io::Result<(PathBuf, PathBuf, PathBuf)> {
 fn save(j: &MigrationJournal) -> io::Result<DurableFileReceipt> {
     durable_write(&paths(&j.legacy)?.0, &encode(j)?).map_err(err)
 }
+/// The journal names its paths where it was written; a store moved with its
+/// profile reads them as the same siblings of where it is now.
 fn read_journal(legacy: &Path) -> io::Result<MigrationJournal> {
     let (path, archive, v2) = paths(legacy)?;
-    let j: MigrationJournal =
+    let mut j: MigrationJournal =
         rmp_serde::from_slice(&read_bounded(&path, MAX_JOURNAL)?).map_err(err)?;
+    let (_, written_archive, written_v2) = paths(&j.legacy)?;
     if j.version != 2
         || j.phase > 4
-        || j.legacy != legacy
-        || j.archive != archive
-        || j.v2 != v2
+        || j.legacy.file_name() != legacy.file_name()
+        || j.archive != written_archive
+        || j.v2 != written_v2
         || j.inventory.len() > MAX_INVENTORY
     {
         return Err(invalid("migration journal path/version/phase mismatch"));
@@ -82,11 +85,16 @@ fn read_journal(legacy: &Path) -> io::Result<MigrationJournal> {
             return Err(invalid("invalid inventory path"));
         }
     }
+    let renewal = |archive: &Path| sibling(archive, &format!(".renewal-{}", j.renewal_sequence));
     if let Some(path) = &j.renewal
-        && *path != sibling(&archive, &format!(".renewal-{}", j.renewal_sequence))?
+        && *path != renewal(&j.archive)?
     {
         return Err(invalid("directory renewal path mismatch"));
     }
+    j.renewal = j.renewal.as_ref().map(|_| renewal(&archive)).transpose()?;
+    j.legacy = legacy.to_owned();
+    j.archive = archive;
+    j.v2 = v2;
     Ok(j)
 }
 pub fn quarantine_summary(legacy: &Path) -> io::Result<QuarantineSummary> {
@@ -452,6 +460,60 @@ mod tests {
             assert!(open_store(&legacy).is_ok());
         }
     }
+    /// The journal, written with absolute paths, still opens a store moved
+    /// with its profile, finished or interrupted mid-renewal.
+    #[test]
+    fn a_store_moved_with_its_profile_opens_and_resumes() {
+        let temp = tempfile::tempdir().unwrap();
+        let fresh = temp.path().join("a").join("store");
+        fs::create_dir(temp.path().join("a")).unwrap();
+        let store = open_store(&fresh).unwrap();
+        fs::write(store.join("objects").join("kept"), b"kept").unwrap();
+        let interrupted = temp.path().join("c").join("store");
+        fs::create_dir_all(&interrupted).unwrap();
+        fs::write(interrupted.join("message"), b"untouched").unwrap();
+        assert!(migrate(&interrupted, Some(1)).is_err());
+        assert!(migrate(&interrupted, Some(5)).is_err());
+        let journal = fs::read(sibling(&interrupted, ".migration").unwrap()).unwrap();
+        let written: MigrationJournal = rmp_serde::from_slice(&journal).unwrap();
+        assert!(written.legacy.is_absolute() && written.renewal.is_some());
+
+        fs::rename(temp.path().join("a"), temp.path().join("b")).unwrap();
+        fs::rename(temp.path().join("c"), temp.path().join("d")).unwrap();
+        let moved = open_store(&temp.path().join("b").join("store")).unwrap();
+        assert_eq!(
+            fs::read(moved.join("objects").join("kept")).unwrap(),
+            b"kept"
+        );
+        let resumed = temp.path().join("d").join("store");
+        assert!(is_migration_required(&open_store(&resumed).unwrap_err()));
+        migrate(&resumed, None).unwrap();
+        assert_eq!(
+            fs::read(
+                sibling(&resumed, ".legacy-quarantine")
+                    .unwrap()
+                    .join("message")
+            )
+            .unwrap(),
+            b"untouched"
+        );
+        assert!(open_store(&resumed).is_ok());
+    }
+
+    #[test]
+    fn a_journal_for_another_store_name_is_refused() {
+        let temp = tempfile::tempdir().unwrap();
+        let store = temp.path().join("store");
+        open_store(&store).unwrap();
+        let other = temp.path().join("other");
+        fs::copy(
+            sibling(&store, ".migration").unwrap(),
+            sibling(&other, ".migration").unwrap(),
+        )
+        .unwrap();
+        assert!(read_journal(&canonical_legacy(&other).unwrap()).is_err());
+    }
+
     #[test]
     fn changed_inventory_and_unowned_targets_fail_without_overwrite() {
         let temp = tempfile::tempdir().unwrap();
