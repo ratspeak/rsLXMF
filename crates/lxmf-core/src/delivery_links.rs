@@ -418,8 +418,6 @@ struct Delivery {
     state: DeliveryState,
     started_at: Instant,
     cancel: Option<oneshot::Sender<()>>,
-    /// Sent packet awaiting its proof, for deposit signalling.
-    packet_sent_at: Option<Instant>,
 }
 
 impl Delivery {
@@ -698,7 +696,6 @@ impl DeliveryLinks {
             state: DeliveryState::Establishing,
             started_at: Instant::now(),
             cancel: None,
-            packet_sent_at: None,
         };
         self.deliveries.insert(msg_hash, delivery);
 
@@ -978,19 +975,19 @@ impl DeliveryLinks {
     /// Collect Link and send outcomes; returns the messages that ended.
     pub fn tick(&mut self) -> Vec<DeliveryResult> {
         let mut results = Vec::new();
-        while let Some(signal) = self
-            .ready_signal
-            .take()
-            .or_else(|| self.propagation_signals.try_recv().ok())
-        {
-            self.handle_signal(signal, &mut results);
-        }
         while let Some(internal) = self
             .ready
             .take()
             .or_else(|| self.internal_rx.try_recv().ok())
         {
             self.handle(internal, &mut results);
+        }
+        while let Some(signal) = self
+            .ready_signal
+            .take()
+            .or_else(|| self.propagation_signals.try_recv().ok())
+        {
+            self.handle_signal(signal, &mut results);
         }
         results
     }
@@ -1056,14 +1053,11 @@ impl DeliveryLinks {
                         0.10,
                         LxmfDeliveryEventKind::TransferStarted,
                     ),
-                    _ => {
-                        delivery.packet_sent_at = Some(Instant::now());
-                        (
-                            DeliveryState::AwaitingProof,
-                            0.50,
-                            LxmfDeliveryEventKind::AwaitingProof,
-                        )
-                    }
+                    _ => (
+                        DeliveryState::AwaitingProof,
+                        0.50,
+                        LxmfDeliveryEventKind::AwaitingProof,
+                    ),
                 };
                 delivery.state = state;
                 delivery.message.progress = progress;
@@ -1193,7 +1187,7 @@ impl DeliveryLinks {
     }
 
     /// `propagation_transfer_signalling_packet`: `ERROR_INVALID_STAMP` rejects
-    /// the deposit the node was answering, the oldest one awaiting its proof,
+    /// the deposit the node was answering, the oldest packet still unproved,
     /// or one whose proof already timed out and which waits to be sent again.
     fn handle_signal(&mut self, signal: PropagationLinkPacket, results: &mut Vec<DeliveryResult>) {
         let Ok(rmpv::Value::Array(fields)) = rmpv::decode::read_value(&mut signal.data.as_slice())
@@ -1210,9 +1204,13 @@ impl DeliveryLinks {
             .filter(|(_, delivery)| {
                 delivery.route == Route::Propagation
                     && delivery.link_id == Some(signal.link_id)
-                    && delivery.state == DeliveryState::AwaitingProof
+                    && delivery.message.representation == DeliveryRepresentation::Packet
+                    && matches!(
+                        delivery.state,
+                        DeliveryState::Sending | DeliveryState::AwaitingProof
+                    )
             })
-            .min_by_key(|(_, delivery)| delivery.packet_sent_at)
+            .min_by_key(|(_, delivery)| delivery.started_at)
             .map(|(msg, _)| *msg);
         if let Some(msg) = rejected {
             if let Some(cancel) = self.deliveries.get_mut(&msg).and_then(|d| d.cancel.take()) {
