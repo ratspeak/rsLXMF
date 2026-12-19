@@ -486,7 +486,9 @@ pub enum PropagationAdmission {
     Reserved(Box<PropagationStoreWritePlan>),
     CommittedDuplicate(PropagationDuplicateCheck),
     Pending(PropagationAdmissionWaiter),
-    /// The transient ID was processed before and is no longer stored; nothing is written.
+    /// The transient ID was processed before and is no longer stored, or is
+    /// processed now with a zero stamp value, which Python never stores; nothing
+    /// is written.
     AlreadyProcessed,
     Rejected,
 }
@@ -1006,6 +1008,10 @@ impl PropagationNode {
             .store
             .claim_processed(blob.transient_id, crate::now_f64())
         {
+            return PropagationAdmission::AlreadyProcessed;
+        }
+        // LXMRouter.lxmf_propagation stores no message whose stamp value is zero.
+        if blob.stamp_value == 0.0 {
             return PropagationAdmission::AlreadyProcessed;
         }
         let entry = PropagationEntry::new_stamped(
@@ -1966,12 +1972,16 @@ pub(crate) mod tests {
             crate::constants::STAMP_WORKBLOCK_EXPAND_ROUNDS_PN_LEGACY,
         );
         // Exact value makes filtering fixtures deterministic (cost zero's public
-        // generator shortcut is not a measured stamp strength).
+        // generator shortcut is not a measured stamp strength). A value of zero
+        // in either workblock form is never stored.
         for counter in 0..u64::MAX {
             let mut stamp = [0; 32];
             stamp[..8].copy_from_slice(&counter.to_be_bytes());
             let value = crate::stamper::stamp_value(&block, &stamp);
-            if value.floor() == f64::from(cost) {
+            if value.floor() == f64::from(cost)
+                && value > 0.0
+                && crate::stamper::stamp_value(&id, &stamp) > 0.0
+            {
                 return (stamp, value);
             }
         }
@@ -3248,6 +3258,47 @@ pub(crate) mod tests {
             ),
         );
         assert_eq!(OfferResponse::from_msgpack(&again), OfferResponse::WantAll);
+    }
+
+    /// LXMRouter.lxmf_propagation claims a message whose stamp value is zero
+    /// as processed and stores nothing, whichever path delivered it.
+    #[test]
+    fn a_zero_value_stamp_is_processed_but_never_stored() {
+        let mut node = durable_test_node(PropagationNodeConfig::default(), [0xAA; 16]);
+        let mut data = vec![0xBB; 16];
+        data.extend_from_slice(&[0x11; 96]);
+        let tid = rns_crypto::sha::full_hash(&data);
+        let stamp = (0u64..)
+            .map(|counter| {
+                let mut stamp = [0; 32];
+                stamp[..8].copy_from_slice(&counter.to_be_bytes());
+                stamp
+            })
+            .find(|stamp| crate::stamper::stamp_value(&tid, stamp) == 0.0)
+            .unwrap();
+        let blob = [&data[..], &stamp].concat();
+        let validated = ValidatedOpaquePropagationBlob::validate(blob.clone().into(), 0.0).unwrap();
+        assert_eq!(validated.stamp_value(), 0.0);
+        assert!(matches!(
+            node.plan_opaque_admission(validated),
+            PropagationAdmission::AlreadyProcessed
+        ));
+        assert!(!node.contains(&tid));
+        assert_eq!(node.message_count(), 0);
+        // A later copy is a processed duplicate, as Python filters it.
+        let again = ValidatedOpaquePropagationBlob::validate(blob.into(), 0.0).unwrap();
+        assert!(matches!(
+            node.plan_opaque_admission(again),
+            PropagationAdmission::AlreadyProcessed
+        ));
+        assert!(!node.accept_stamped_propagated_blob(&data, &stamp, 0.0));
+        // A stamp worth more than zero is stored.
+        let mut other = data.clone();
+        other[20] ^= 1;
+        let (stamp, value) = fixture_stamp(&other, 0);
+        assert!(value > 0.0);
+        assert!(node.accept_stamped_propagated_blob(&other, &stamp, value));
+        assert!(node.contains(&rns_crypto::sha::full_hash(&other)));
     }
 
     #[test]
