@@ -4,7 +4,7 @@ This guide describes the 1.6.0 API, published as v1.6.0. Application code should
 re-exports the message types without wrappers. The equivalent module-qualified
 paths remain available. The [1.6 migration guide](migrations/1.6.md) covers the move from 1.5; the [1.5 migration guide](migrations/1.5.md) covers
 the changes since 1.4.0. The [1.6.1 migration guide](migrations/1.6.1.md) covers the unreleased move of
-peer sync onto rsReticulum's runtime Link.
+peer sync and Offline Inbox downloads onto rsReticulum's runtime Link.
 
 The compiled `lxmf-core` `message` example demonstrates message construction,
 signing, packing, and unpacking through this path.

@@ -3,6 +3,9 @@
 ## Unreleased
 
 - **Peer sync runs on rsReticulum's runtime Link**, as Python LXMF's `LXMPeer` uses `RNS.Link` and `RNS.Resource`. Offers above the Link MDU go out as request Resources, so a peer with a large backlog is offered it instead of 0 messages; large answers and multi-segment transfers arrive; and a long sync is no longer torn down after a fixed timeout. `PeerSync` replaces `PropagationSyncTask`; see the [1.6.1 migration guide](api/migrations/1.6.1.md).
+- **Offline Inbox downloads run on the runtime Link too**, as `LXMRouter.request_messages_from_propagation_node`: one list, one `/get` with every have and want, then the purge, over a Link kept for the next download. Mailboxes of tens of thousands of messages sync in one request, `max_messages` bounds a download, and the client reports when more are waiting.
+- Propagation nodes answer a `/get` with any number of haves, list up to about 123,000 messages, and serve up to the client's delivery limit, as Python's node does.
+- A propagated message whose stamp is worth zero is not stored, as Python's node drops it.
 - `lxmf-core` has a default `runtime` feature, on `rns-runtime`.
 
 ## 1.6.0 - 2026-12-16

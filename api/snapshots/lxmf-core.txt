@@ -1692,14 +1692,12 @@ pub fn lxmf_core::propagation_client::PropagationClient::add_local_message_id(&m
 pub fn lxmf_core::propagation_client::PropagationClient::admission_status(&self) -> lxmf_core::propagation_client::PropagationAdmissionStatus
 pub fn lxmf_core::propagation_client::PropagationClient::available_messages(&self) -> &[alloc::vec::Vec<u8>]
 pub fn lxmf_core::propagation_client::PropagationClient::cancel_download(&mut self)
-pub fn lxmf_core::propagation_client::PropagationClient::drain_events(&mut self, &std::collections::hash::map::HashMap<alloc::string::String, [u8; 64]>)
-pub fn lxmf_core::propagation_client::PropagationClient::new(tokio::sync::mpsc::bounded::Sender<rns_transport::messages::TransportMessage>, core::option::Option<[u8; 64]>, core::option::Option<rns_crypto::ed25519::Ed25519PrivateKey>) -> Self
-pub fn lxmf_core::propagation_client::PropagationClient::provide_link_request_keys(&mut self, [u8; 16], rns_link::handshake::EphemeralKeys)
+pub fn lxmf_core::propagation_client::PropagationClient::link_id(&self) -> core::option::Option<[u8; 16]>
+pub fn lxmf_core::propagation_client::PropagationClient::new(tokio::sync::mpsc::bounded::Sender<rns_transport::messages::TransportMessage>, rns_identity::identity::Identity) -> Self
 pub fn lxmf_core::propagation_client::PropagationClient::received_count(&self) -> usize
 pub fn lxmf_core::propagation_client::PropagationClient::replace_durable_haves(&mut self, impl core::iter::traits::collect::IntoIterator<Item = lxmf_core::admission::DurableHave>)
 pub fn lxmf_core::propagation_client::PropagationClient::replace_local_message_ids<I>(&mut self, I) where I: core::iter::traits::collect::IntoIterator<Item = alloc::vec::Vec<u8>>
 pub fn lxmf_core::propagation_client::PropagationClient::set_delivery_limit(&mut self, f64)
-pub fn lxmf_core::propagation_client::PropagationClient::set_link_request_stamper(&mut self, rns_link::stamp::LinkRequestStamper)
 pub fn lxmf_core::propagation_client::PropagationClient::set_propagation_node(&mut self, [u8; 16])
 pub fn lxmf_core::propagation_client::PropagationClient::set_retain_synced_on_node(&mut self, bool)
 pub fn lxmf_core::propagation_client::PropagationClient::set_suppression_ledger(&mut self, lxmf_core::admission::SuppressionLedger, lxmf_core::admission::AdmissionEpochs)
@@ -1720,6 +1718,7 @@ pub fn lxmf_core::propagation_client::PropagationClient::drop(&mut self)
 pub struct lxmf_core::propagation_client::PropagationTransferStatus
 pub lxmf_core::propagation_client::PropagationTransferStatus::admission: lxmf_core::propagation_client::PropagationAdmissionCounts
 pub lxmf_core::propagation_client::PropagationTransferStatus::data_size: core::option::Option<usize>
+pub lxmf_core::propagation_client::PropagationTransferStatus::more_available: bool
 pub lxmf_core::propagation_client::PropagationTransferStatus::progress: f64
 pub lxmf_core::propagation_client::PropagationTransferStatus::result: core::option::Option<usize>
 pub lxmf_core::propagation_client::PropagationTransferStatus::state: lxmf_core::propagation_client::PropagationClientState
@@ -1845,6 +1844,8 @@ pub fn lxmf_core::propagation_node::ValidatedOpaquePropagationBlob::len(&self) -
 pub fn lxmf_core::propagation_node::ValidatedOpaquePropagationBlob::stamp_value(&self) -> f64
 pub fn lxmf_core::propagation_node::ValidatedOpaquePropagationBlob::transient_id(&self) -> lxmf_core::types::PropagationTransientId
 pub fn lxmf_core::propagation_node::ValidatedOpaquePropagationBlob::validate(bytes::bytes::Bytes, f64) -> core::option::Option<Self>
+pub const lxmf_core::propagation_node::GET_RESPONSE_CEILING: usize
+pub fn lxmf_core::propagation_node::get_response_ceiling(usize) -> usize
 pub fn lxmf_core::propagation_node::read_planned_messages(&[lxmf_core::propagation_node::PlannedMessageRead]) -> alloc::vec::Vec<(lxmf_core::types::PropagationTransientId, alloc::vec::Vec<u8>)>
 pub mod lxmf_core::propagation_offer
 pub enum lxmf_core::propagation_offer::PnOfferEvaluation

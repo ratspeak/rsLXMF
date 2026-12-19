@@ -24,8 +24,8 @@
       "tier": "candidate-stable",
       "compatibility": "reviewed-snapshot",
       "snapshot": "api/snapshots/lxmf-core.txt",
-      "itemCount": 2510,
-      "sha256": "12b89fd3b67caf7c18e119cd75b71c99ec3e9a49b5f381656b85ca9beb43053f"
+      "itemCount": 2511,
+      "sha256": "cf2a65393fe233d2b217748207e32f188f27bb5c96b738e96a073dc17bcbeb05"
     },
     {
       "name": "lxmf-tools",
@@ -44,6 +44,10 @@
       "lxmf-core": [
         "impl lxmf_core::propagation_sync::PropagationSyncTask",
         "pub enum lxmf_core::propagation_sync::SyncTaskState",
+        "pub fn lxmf_core::propagation_client::PropagationClient::drain_events(&mut self, &std::collections::hash::map::HashMap<alloc::string::String, [u8; 64]>)",
+        "pub fn lxmf_core::propagation_client::PropagationClient::new(tokio::sync::mpsc::bounded::Sender<rns_transport::messages::TransportMessage>, core::option::Option<[u8; 64]>, core::option::Option<rns_crypto::ed25519::Ed25519PrivateKey>) -> Self",
+        "pub fn lxmf_core::propagation_client::PropagationClient::provide_link_request_keys(&mut self, [u8; 16], rns_link::handshake::EphemeralKeys)",
+        "pub fn lxmf_core::propagation_client::PropagationClient::set_link_request_stamper(&mut self, rns_link::stamp::LinkRequestStamper)",
         "pub fn lxmf_core::propagation_sync::PropagationSyncTask::cancel_peer_sync(&mut self, &[u8; 16]) -> bool",
         "pub fn lxmf_core::propagation_sync::PropagationSyncTask::drain_events(&mut self, &std::collections::hash::map::HashMap<alloc::string::String, [u8; 64]>)",
         "pub fn lxmf_core::propagation_sync::PropagationSyncTask::message_count(&self) -> usize",
