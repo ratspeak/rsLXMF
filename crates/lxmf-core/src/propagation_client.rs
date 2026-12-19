@@ -25,7 +25,7 @@ use std::collections::{HashMap, HashSet};
 #[cfg(feature = "runtime")]
 use std::sync::{
     Arc,
-    atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering},
+    atomic::{AtomicU64, Ordering},
 };
 #[cfg(feature = "runtime")]
 use std::time::{Duration, Instant};
@@ -42,8 +42,7 @@ use rns_protocol::resource::MAX_RESOURCE_SIZE;
 use rns_runtime::destination_resolver::DestinationResolveError;
 #[cfg(feature = "runtime")]
 use rns_runtime::link_session::{
-    LinkSession, LinkSessionError, LinkSessionEvent, LinkSessionHandle,
-    LinkSessionResourceDirection, LinkSessionResponse, RequestOptions,
+    LinkSession, LinkSessionError, LinkSessionResponse, RequestOptions,
 };
 #[cfg(feature = "runtime")]
 use rns_runtime::reticulum::{LinkConnectError, LinkConnectOptions, connect_link_on_transport};
@@ -66,6 +65,8 @@ use crate::admission::{
 use crate::constants::*;
 #[cfg(feature = "runtime")]
 use crate::propagation::hex_encode;
+#[cfg(feature = "runtime")]
+use crate::propagation_link::{NodeLink, PropagationLinkSlot};
 #[cfg(feature = "runtime")]
 use crate::types::PropagationTransientId;
 
@@ -183,70 +184,6 @@ pub const PR_PATH_TIMEOUT: u64 = 10;
 #[cfg(feature = "runtime")]
 const DOWNLOAD_LINK_LABEL: &str = "lxmf.propagation.client";
 
-/// The node's Link, kept open between downloads as `outbound_propagation_link`.
-/// Its events are drained so the session actor never stalls; Resources the
-/// node advertises outside a response are ignored, as on Python's initiator
-/// Links. Dropped while open, it closes the Link.
-#[cfg(feature = "runtime")]
-struct NodeLink {
-    node: [u8; 16],
-    handle: LinkSessionHandle,
-    closed: Arc<AtomicBool>,
-    /// Advertised size of the latest inbound Resource, for the transfer status.
-    inbound_size: Arc<AtomicUsize>,
-}
-
-#[cfg(feature = "runtime")]
-impl NodeLink {
-    fn open(node: [u8; 16], session: LinkSession) -> Self {
-        let LinkSession {
-            handle,
-            mut events,
-            mut resource_offers,
-        } = session;
-        let closed = Arc::new(AtomicBool::new(false));
-        let inbound_size = Arc::new(AtomicUsize::new(0));
-        let (observed_closed, observed_size) = (closed.clone(), inbound_size.clone());
-        tokio::spawn(async move {
-            while let Some(event) = events.recv().await {
-                match event {
-                    LinkSessionEvent::ResourceStarted {
-                        direction: LinkSessionResourceDirection::Inbound,
-                        data_size,
-                        ..
-                    } => observed_size.store(data_size, Ordering::Release),
-                    LinkSessionEvent::Closed { .. } => break,
-                    _ => {}
-                }
-            }
-            observed_closed.store(true, Ordering::Release);
-        });
-        tokio::spawn(async move { while resource_offers.recv().await.is_some() {} });
-        Self {
-            node,
-            handle,
-            closed,
-            inbound_size,
-        }
-    }
-
-    fn is_open(&self) -> bool {
-        !self.closed.load(Ordering::Acquire)
-    }
-}
-
-#[cfg(feature = "runtime")]
-impl Drop for NodeLink {
-    fn drop(&mut self) {
-        if self.is_open()
-            && let Ok(runtime) = tokio::runtime::Handle::try_current()
-        {
-            let handle = self.handle.clone();
-            runtime.spawn(async move { handle.close().await });
-        }
-    }
-}
-
 #[cfg(feature = "runtime")]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum RequestKind {
@@ -258,7 +195,7 @@ enum RequestKind {
 
 #[cfg(feature = "runtime")]
 enum OperationResult {
-    Opened(Result<LinkSession, PropagationClientState>),
+    Opened(Result<Arc<NodeLink>, PropagationClientState>),
     Response(Result<LinkSessionResponse, LinkSessionError>),
 }
 
@@ -286,7 +223,8 @@ pub struct PropagationClient {
     transport_tx: mpsc::Sender<TransportMessage>,
     identity: Identity,
     outbound_propagation_node: Option<[u8; 16]>,
-    link: Option<NodeLink>,
+    slot: PropagationLinkSlot,
+    link: Option<Arc<NodeLink>>,
     operation: Option<Operation>,
     status: PropagationTransferStatus,
     /// Phase 1 response: transient IDs the server has.
@@ -337,6 +275,7 @@ impl PropagationClient {
             transport_tx,
             identity,
             outbound_propagation_node: None,
+            slot: PropagationLinkSlot::new(),
             link: None,
             operation: None,
             status: PropagationTransferStatus::default(),
@@ -368,6 +307,22 @@ impl PropagationClient {
             max_messages: MAX_DOWNLOAD_ITEMS,
             retain_synced_on_node: false,
         }
+    }
+
+    /// The slot holding the node's Link, to share with propagated deposits.
+    pub fn link_slot(&self) -> PropagationLinkSlot {
+        self.slot.clone()
+    }
+
+    /// Download over `slot`'s Link, shared with propagated deposits. A Link
+    /// held from the previous slot is released.
+    pub fn set_link_slot(&mut self, slot: PropagationLinkSlot) {
+        if self.operation.is_some() {
+            self.link_lost();
+        }
+        self.operation = None;
+        self.link = None;
+        self.slot = slot;
     }
 
     /// Select the node to download from. Changing it tears down a Link to the
@@ -656,14 +611,11 @@ impl PropagationClient {
             Some(limit) => limit,
         };
         self.status = PropagationTransferStatus::default();
-        if self
-            .link
-            .as_ref()
-            .is_some_and(|link| link.is_open() && link.node == node)
-        {
+        if let Some(link) = self.slot.link_to(node) {
             // An active Link to the node is reused: identify, then list again.
+            self.link = Some(link);
             self.status.state = PropagationClientState::LinkEstablished;
-            self.send_list_request(true);
+            self.send_list_request();
         } else {
             self.link = None;
             self.status.state = PropagationClientState::PathRequested;
@@ -677,8 +629,11 @@ impl PropagationClient {
         let (stage_tx, stage) = watch::channel(PropagationClientState::PathRequested);
         let transport_tx = self.transport_tx.clone();
         let identity = self.identity.clone();
+        let slot = self.slot.clone();
         let task = tokio::spawn(async move {
-            let opened = open_link(transport_tx, identity, node, stage_tx).await;
+            let opened = slot
+                .open(node, open_link(transport_tx, identity, node, stage_tx))
+                .await;
             let _ = result_tx.send(OperationResult::Opened(opened));
         });
         self.operation = Some(Operation {
@@ -803,11 +758,11 @@ impl PropagationClient {
         let (node, kind) = (operation.node, operation.kind);
         self.operation = None;
         match result {
-            OperationResult::Opened(Ok(session)) => {
-                self.link = Some(NodeLink::open(node, session));
+            OperationResult::Opened(Ok(link)) => {
+                debug_assert_eq!(link.node, node);
+                self.link = Some(link);
                 self.status.state = PropagationClientState::LinkEstablished;
-                // The Link identified as it opened.
-                self.send_list_request(false);
+                self.send_list_request();
             }
             OperationResult::Opened(Err(state)) => {
                 tracing::debug!(?state, "propagation node link was not established");
@@ -828,12 +783,12 @@ impl PropagationClient {
         }
     }
 
-    /// Phase 1: `/get` with `[None, None]`.
-    fn send_list_request(&mut self, identify: bool) {
+    /// Phase 1: identify, then `/get` with `[None, None]`.
+    fn send_list_request(&mut self) {
         self.spawn_request(
             RequestKind::List,
             Value::Array(vec![Value::Nil, Value::Nil]),
-            identify,
+            true,
         );
     }
 
@@ -1244,14 +1199,9 @@ impl PropagationClient {
         self.operation = None;
         self.revoke_admissions();
         self.requested_wants.clear();
-        if let Some(link) = self.link.take()
-            && link.is_open()
-        {
-            let handle = link.handle.clone();
-            link.closed.store(true, Ordering::Release);
-            if let Ok(runtime) = tokio::runtime::Handle::try_current() {
-                runtime.spawn(async move { handle.close().await });
-            }
+        if let Some(link) = self.link.take() {
+            self.slot.close(link.link_id());
+            link.close();
         }
     }
 
@@ -1271,6 +1221,7 @@ impl Drop for PropagationClient {
 /// `request_messages_from_propagation_node` up to an established Link: link at
 /// once on a known path, else request one and wait up to
 /// `max(PR_PATH_TIMEOUT, path_request_wait())` (`__request_messages_path_job`).
+/// The established callback identifies before the list request.
 #[cfg(feature = "runtime")]
 async fn open_link(
     transport_tx: mpsc::Sender<TransportMessage>,
@@ -1297,7 +1248,6 @@ async fn open_link(
     let _ = stage.send(PropagationClientState::LinkEstablishing);
     let options = LinkConnectOptions {
         client_label: DOWNLOAD_LINK_LABEL.to_string(),
-        identify: true,
         ..LinkConnectOptions::default()
     };
     connect_link_on_transport(&transport_tx, node, identity, options)

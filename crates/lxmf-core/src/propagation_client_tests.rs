@@ -384,6 +384,42 @@ async fn the_next_download_reuses_the_link() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_slot_shares_the_link_and_forwards_node_packets() {
+    let node = node();
+    let identity = Identity::new();
+    let hub = Hub::start(Inventory::Node(node)).await;
+    let mut client = hub.client(&identity);
+    let slot = client.link_slot();
+    let mut packets = slot.subscribe();
+    assert!(client.start_download());
+    run(&mut client, |_| None).await;
+    let link_id = client.link_id().unwrap();
+    assert_eq!(slot.link(), Some((hub.hash(), link_id)));
+
+    hub.registration
+        .handle
+        .send_link_packet(link_id, b"signal".to_vec())
+        .await
+        .unwrap();
+    let packet = tokio::time::timeout(Duration::from_secs(10), packets.recv())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        (packet.link_id, packet.data.as_slice()),
+        (link_id, &b"signal"[..])
+    );
+
+    // Another client on the slot reuses the Link.
+    let mut other = hub.client(&identity);
+    other.set_link_slot(slot.clone());
+    assert!(other.start_download());
+    run(&mut other, |_| None).await;
+    assert_eq!(other.link_id(), Some(link_id));
+    hub.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn max_messages_bounds_the_wants_and_reports_the_rest() {
     let node = node();
     let identity = Identity::new();

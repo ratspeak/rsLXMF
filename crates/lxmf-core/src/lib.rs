@@ -80,6 +80,8 @@ pub mod presentation;
 pub mod propagation;
 pub mod propagation_admission;
 pub mod propagation_client;
+#[cfg(feature = "runtime")]
+pub mod propagation_link;
 pub mod propagation_node;
 pub mod propagation_offer;
 pub mod propagation_send;
