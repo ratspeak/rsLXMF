@@ -73,6 +73,8 @@ pub mod propagation_client;
 pub mod propagation_link;
 pub mod propagation_node;
 pub mod propagation_offer;
+#[cfg(all(feature = "runtime", feature = "sqlite-store"))]
+pub mod propagation_peering;
 pub mod propagation_send;
 pub mod propagation_store_v2;
 #[cfg(feature = "runtime")]
