@@ -1772,6 +1772,32 @@ pub lxmf_core::propagation_offer::PnOfferEvaluationError::InvalidData
 pub lxmf_core::propagation_offer::PnOfferEvaluationError::InvalidKey
 impl lxmf_core::propagation_offer::PnOfferEvaluationError
 pub fn lxmf_core::propagation_offer::PnOfferEvaluationError::wire_response(self) -> lxmf_core::sync::OfferResponse
+pub mod lxmf_core::propagation_peering
+pub struct lxmf_core::propagation_peering::PropagationAnnounce<'a>
+pub lxmf_core::propagation_peering::PropagationAnnounce::app_data: &'a [u8]
+pub lxmf_core::propagation_peering::PropagationAnnounce::destination_hash: [u8; 16]
+pub lxmf_core::propagation_peering::PropagationAnnounce::hops: u8
+pub lxmf_core::propagation_peering::PropagationAnnounce::is_path_response: bool
+pub lxmf_core::propagation_peering::PropagationAnnounce::public_key: core::option::Option<&'a [u8; 64]>
+pub struct lxmf_core::propagation_peering::PropagationPeering
+impl lxmf_core::propagation_peering::PropagationPeering
+pub fn lxmf_core::propagation_peering::PropagationPeering::active_syncs(&self) -> usize
+pub fn lxmf_core::propagation_peering::PropagationPeering::is_syncing(&self, &[u8; 16]) -> bool
+pub fn lxmf_core::propagation_peering::PropagationPeering::learn_identity(&mut self, &lxmf_core::router::LxmRouter, &[u8; 16], &[u8; 64])
+pub fn lxmf_core::propagation_peering::PropagationPeering::on_message_stored(&mut self, lxmf_core::types::PropagationTransientId, core::option::Option<[u8; 16]>)
+pub fn lxmf_core::propagation_peering::PropagationPeering::on_peer_messages_validated(&mut self, &mut lxmf_core::router::LxmRouter, [u8; 16], &[(lxmf_core::types::PropagationTransientId, u64)])
+pub fn lxmf_core::propagation_peering::PropagationPeering::on_peer_resource_concluded(&mut self, &lxmf_core::router::LxmRouter, [u8; 16])
+pub fn lxmf_core::propagation_peering::PropagationPeering::on_propagation_announce(&mut self, &mut lxmf_core::router::LxmRouter, lxmf_core::propagation_peering::PropagationAnnounce<'_>)
+pub fn lxmf_core::propagation_peering::PropagationPeering::open(lxmf_core::propagation_sync::PeerSyncContext, &mut lxmf_core::router::LxmRouter, f64) -> core::result::Result<Self, lxmf_core::peer_store::PeerStoreError>
+pub fn lxmf_core::propagation_peering::PropagationPeering::poll(&mut self, &mut lxmf_core::router::LxmRouter, &lxmf_core::router::MediumSnapshot, f64)
+pub fn lxmf_core::propagation_peering::PropagationPeering::request_sync(&mut self, &mut lxmf_core::router::LxmRouter, [u8; 16], f64)
+pub async fn lxmf_core::propagation_peering::PropagationPeering::save_at_exit(&mut self, &mut lxmf_core::router::LxmRouter, f64)
+pub fn lxmf_core::propagation_peering::PropagationPeering::set_static_peers(&mut self, &mut lxmf_core::router::LxmRouter, &[[u8; 16]])
+pub fn lxmf_core::propagation_peering::PropagationPeering::tick(&mut self, &mut lxmf_core::router::LxmRouter, &lxmf_core::router::MediumSnapshot, f64)
+pub fn lxmf_core::propagation_peering::PropagationPeering::unpeer(&mut self, &mut lxmf_core::router::LxmRouter, &[u8; 16])
+pub const lxmf_core::propagation_peering::PEER_LOAD_PATH_WAIT: f64
+pub const lxmf_core::propagation_peering::PEER_LOAD_STATIC_PATH_WAIT: f64
+pub const lxmf_core::propagation_peering::PEER_STATE_COMMIT_INTERVAL: f64
 pub mod lxmf_core::propagation_send
 pub enum lxmf_core::propagation_send::MissingPropagationInput
 pub lxmf_core::propagation_send::MissingPropagationInput::NodeIdentity

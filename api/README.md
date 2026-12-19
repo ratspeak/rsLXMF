@@ -54,6 +54,14 @@ propagation node's Link with Offline Inbox downloads by giving the pool
 `PropagationClient::link_slot`. When an announce rules out compression,
 `disable_pending_direct_compression` covers messages not yet on their Link.
 
+## Propagation-node integration
+
+`PropagationPeering` (the `runtime` and `sqlite-store` features) runs a
+propagation node's peers over the embedder's `LxmRouter` and a shared
+`PropagationNode`, as `LXMRouter.jobs()` does: open it on the store, feed it
+announces, stored messages and incoming syncs, and call `tick` and `poll`. See
+the [1.6.1 migration guide](migrations/1.6.1.md#propagation-node-peering).
+
 ## Compatibility checks
 
 The `api/` directory contains the evidence used by CI:

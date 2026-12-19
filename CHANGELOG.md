@@ -8,6 +8,9 @@
 - Propagation nodes answer a `/get` with any number of haves, list up to about 123,000 messages, and serve up to the client's delivery limit, as Python's node does.
 - A propagated message whose stamp is worth zero is not stored, as Python's node drops it.
 - `lxmf-core` has a default `runtime` feature, on `rns-runtime`.
+- **Propagation-node peering moves into `lxmf-core`** as `PropagationPeering`, the peer half of `LXMRouter.jobs()`: distribution, the sync pass, peering from announces and incoming syncs, unpeering, and `peers.db`. `lxmd-rs` runs on it unchanged, and other embedders can host a propagation node that syncs to its peers.
+- A propagation store moved with its profile opens again for hosting.
+- Propagated deposits too short to hold a message and a stamp are refused, as Python's node refuses them.
 
 ## 1.6.0 - 2026-12-16
 
