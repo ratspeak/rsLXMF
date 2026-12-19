@@ -24,8 +24,8 @@ env:
   RELEASE_TAG: ${{ github.event.inputs.tag_name || github.ref_name }}
   PACKAGE_ROOT: rsLXMF
   LXMF_BINS: lxmd-rs
-  RSLXMF_RSRETICULUM_VERSION: 1.6.0
-  RSLXMF_RSRETICULUM_COMMIT: 0b7c207b8b5b0f2430f6d85d5ba90766b712b798
+  RSLXMF_RSRETICULUM_VERSION: 1.6.1
+  RSLXMF_RSRETICULUM_COMMIT: bff4d6384df2842bc0fd08d6048be19c8b6fc4c4
 
 jobs:
   verify:

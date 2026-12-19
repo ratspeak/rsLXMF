@@ -2,15 +2,15 @@
 
 ## Unreleased
 
-- **Peer sync runs on rsReticulum's runtime Link**, as Python LXMF's `LXMPeer` uses `RNS.Link` and `RNS.Resource`. Offers above the Link MDU go out as request Resources, so a peer with a large backlog is offered it instead of 0 messages; large answers and multi-segment transfers arrive; and a long sync is no longer torn down after a fixed timeout. `PeerSync` replaces `PropagationSyncTask`; see the [1.6.1 migration guide](api/migrations/1.6.1.md).
-- **Offline Inbox downloads run on the runtime Link too**, as `LXMRouter.request_messages_from_propagation_node`: one list, one `/get` with every have and want, then the purge, over a Link kept for the next download. Mailboxes of tens of thousands of messages sync in one request, `max_messages` bounds a download, and the client reports when more are waiting.
-- **Messages are delivered over the runtime Link as well**, as `LXMRouter.process_outbound` and `LXMessage.send`: one Link per contact, kept for the next message; a packet up to the Link MDU or a compressed, segmented Resource; a rejected Resource is rejected and any other failure retries over a new Link; replies arrive over the same Link once it has identified, and a contact's own Link carries replies back. Deposits share the Offline Inbox Link and a node's invalid-stamp signal rejects them. `DeliveryLinks` replaces `LinkDeliveryManager`.
-- Propagation nodes answer a `/get` with any number of haves, list up to about 123,000 messages, and serve up to the client's delivery limit, as Python's node does.
-- A propagated message whose stamp is worth zero is not stored, as Python's node drops it.
-- `lxmf-core` has a default `runtime` feature, on `rns-runtime`.
-- **Propagation-node peering moves into `lxmf-core`** as `PropagationPeering`, the peer half of `LXMRouter.jobs()`: distribution, the sync pass, peering from announces and incoming syncs, unpeering, and `peers.db`. `lxmd-rs` runs on it unchanged, and other embedders can host a propagation node that syncs to its peers.
-- A propagation store moved with its profile opens again for hosting.
-- Propagated deposits too short to hold a message and a stamp are refused, as Python's node refuses them.
+## 1.6.1 - 2026-12-19
+
+- Propagation nodes sync backlogs of any size to their peers, and a sync stays connected for as long as its transfer takes.
+- Offline Inbox downloads fetch everything waiting in one request and keep their connection for the next download.
+- Messages to a contact share one connection, kept for the next message, and replies arrive on it.
+- Propagation nodes answer large requests from Python LXMF clients in full.
+- A propagation store moved with its profile opens for hosting.
+- Propagated messages follow Python LXMF's rules for stamp value and size.
+- Built with rsReticulum 1.6.1. `PeerSync`, `PropagationPeering` and `DeliveryLinks` replace the earlier sync and delivery types; see the [1.6.1 migration guide](api/migrations/1.6.1.md).
 
 ## 1.6.0 - 2026-12-16
 
