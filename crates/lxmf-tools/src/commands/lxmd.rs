@@ -43,6 +43,9 @@ use lxmf_core::propagation_send::{
     AdvertisedNodePolicy, EncryptionBinding, MissingPropagationInput, PropagationEnvelope,
     propagation_readiness,
 };
+use lxmf_core::propagation_sync::{
+    PeerSync, PeerSyncContext, PeerSyncEvent, PeerSyncHandle, PeerSyncTerminalState,
+};
 use lxmf_core::router::{
     AutopeerCandidate, DirectReusableLinkState, LinkDeliveryPlan, LxmRouter, MediumSnapshot,
     OutboundAction, OutboundInputs, RouteInfo,
@@ -1723,7 +1726,7 @@ struct LxmdRunner {
     last_delivery_failure: Option<String>,
     /// Outbound peer syncs in progress, one per peer, as Python runs one
     /// `LXMPeer` link per peer.
-    peer_syncs: HashMap<[u8; 16], lxmf_core::propagation_sync::PropagationSyncTask>,
+    peer_syncs: HashMap<[u8; 16], PeerSyncHandle>,
     /// Peers whose sync waits on a path check (Python `LXMPeer.sync()` path gate).
     peer_path_checks: HashMap<[u8; 16], PeerPathCheck>,
     /// Loaded peers whose identity must resolve within a path wait (seconds),
@@ -3453,8 +3456,8 @@ impl LxmdRunner {
     fn cancel_peer_sync(&mut self, peer_hash: &[u8; 16]) -> bool {
         self.peer_path_checks.remove(peer_hash);
         match self.peer_syncs.remove(peer_hash) {
-            Some(mut sync) => {
-                sync.cancel_peer_sync(peer_hash);
+            Some(sync) => {
+                sync.cancel();
                 true
             }
             None => false,
@@ -3648,20 +3651,16 @@ impl LxmdRunner {
             );
             return;
         }
-        let mut sync = lxmf_core::propagation_sync::PropagationSyncTask::with_shared_node(
-            self.transport_tx.clone(),
-            node,
+        let sync = PeerSync::spawn(
+            PeerSyncContext {
+                transport_tx: self.transport_tx.clone(),
+                identity: self.identity.clone(),
+                propagation_node: node,
+            },
+            OutboundOfferPolicy::from(&*peer),
         );
-        sync.set_link_request_stamper(rns_runtime::link_stamp::blocking_stamper(
-            self.transport_tx.clone(),
-        ));
-        if let Some(signing_key) = self.identity.get_signing_key() {
-            sync.set_identity(self.identity.get_public_key(), signing_key);
-        }
-        if sync.request_sync_now_with_policy(OutboundOfferPolicy::from(&*peer)) {
-            peer.begin_sync();
-            self.peer_syncs.insert(peer_hash, sync);
-        }
+        peer.begin_sync();
+        self.peer_syncs.insert(peer_hash, sync);
     }
 
     /// Python `propagation_resource_concluded()` autopeers an identified,
@@ -4097,79 +4096,86 @@ impl LxmdRunner {
         let mut resync = Vec::new();
         let mut unpeered = Vec::new();
         for (peer_hash, sync) in &mut self.peer_syncs {
-            sync.drain_events(&self.known_identities);
-            sync.tick();
-            let handled = sync.take_handled_updates();
-            let dropped = sync.take_dropped_unhandled_updates();
-            let terminal = sync.take_terminal_peer_result();
             let Some(peer) = self.router.peers.get_mut(peer_hash) else {
                 finished.push(*peer_hash);
                 continue;
             };
-            if !handled.is_empty() || !dropped.is_empty() {
-                for transient_id in &handled {
-                    peer.add_handled_message(transient_id);
-                }
-                for transient_id in &dropped {
-                    peer.remove_unhandled_message(transient_id);
-                }
-                self.peer_journal.peers.insert(*peer_hash);
-                self.peer_journal
-                    .ids
-                    .extend(handled.iter().chain(dropped.iter()).copied());
-            }
-            let Some(result) = terminal else {
-                continue;
-            };
-            finished.push(*peer_hash);
-            if let Some(rate) = result.link_establishment_rate {
-                // Python link_established() and the LINK_READY branch of sync().
-                peer.link_establishment_rate = rate;
-                peer.heard();
-                peer.next_sync_attempt = 0.0;
-            }
-            match result.state {
-                lxmf_core::propagation_sync::PeerSyncTerminalState::Complete => {
-                    peer.offered = peer.offered.saturating_add(result.offered);
-                    peer.outgoing = peer.outgoing.saturating_add(result.outgoing);
-                    peer.tx_bytes = peer.tx_bytes.saturating_add(result.tx_bytes);
-                    if let Some(rate) = result.sync_transfer_rate {
-                        peer.sync_transfer_rate = rate;
+            while let Some(event) = sync.try_next_event() {
+                let result = match event {
+                    PeerSyncEvent::Handled(handled) => {
+                        for transient_id in &handled {
+                            peer.add_handled_message(transient_id);
+                        }
+                        self.peer_journal.peers.insert(*peer_hash);
+                        self.peer_journal.ids.extend(handled);
+                        continue;
                     }
-                    if result.outgoing > 0 {
-                        peer.heard();
-                        if peer.sync_strategy == lxmf_core::constants::SyncStrategy::Persistent
-                            && peer.unhandled_message_count() > 0
+                    PeerSyncEvent::Dropped(dropped) => {
+                        for transient_id in &dropped {
+                            peer.remove_unhandled_message(transient_id);
+                        }
+                        self.peer_journal.peers.insert(*peer_hash);
+                        self.peer_journal.ids.extend(dropped);
+                        continue;
+                    }
+                    PeerSyncEvent::Established {
+                        link_id,
+                        establishment_rate,
+                    } => {
+                        // Python link_established() and the LINK_READY branch of sync().
+                        peer.link_established(link_id, establishment_rate);
+                        self.peer_journal.peers.insert(*peer_hash);
+                        continue;
+                    }
+                    PeerSyncEvent::Terminal(result) => result,
+                };
+                finished.push(*peer_hash);
+                peer.link_closed();
+                match result.state {
+                    PeerSyncTerminalState::Complete => {
+                        peer.offered = peer.offered.saturating_add(result.offered);
+                        peer.outgoing = peer.outgoing.saturating_add(result.outgoing);
+                        peer.tx_bytes = peer.tx_bytes.saturating_add(result.tx_bytes);
+                        if let Some(rate) = result.sync_transfer_rate {
+                            peer.sync_transfer_rate = rate;
+                        }
+                        if result.outgoing > 0 {
+                            peer.heard();
+                            if peer.sync_strategy == lxmf_core::constants::SyncStrategy::Persistent
+                                && peer.unhandled_message_count() > 0
+                            {
+                                resync.push(result.peer_hash);
+                            }
+                        }
+                        peer.sync_complete();
+                        if result.generation_exhausted
+                            && let Some(generation) = result.offer_generation
                         {
-                            resync.push(result.peer_hash);
+                            peer.mark_offer_generation_processed(generation);
                         }
                     }
-                    peer.sync_complete();
-                    if result.generation_exhausted
-                        && let Some(generation) = result.offer_generation
-                    {
-                        peer.mark_offer_generation_processed(generation);
+                    PeerSyncTerminalState::NoPath => {
+                        // LXMPeer.sync: no link was made; begin_sync already applied the backoff step.
+                        peer.state = lxmf_core::constants::PeerState::Idle;
+                        peer.alive = false;
+                    }
+                    PeerSyncTerminalState::Throttled => {
+                        // LXMPeer.offer_response postpones by the class constant, not the configured throttle.
+                        peer.state = lxmf_core::constants::PeerState::Idle;
+                        peer.currently_transferring_messages = None;
+                        peer.next_sync_attempt =
+                            now + lxmf_core::constants::PN_STAMP_THROTTLE as f64;
+                    }
+                    PeerSyncTerminalState::NoAccess => {
+                        unpeered.push(result.peer_hash);
+                    }
+                    PeerSyncTerminalState::Failed => {
+                        peer.sync_failed();
                     }
                 }
-                lxmf_core::propagation_sync::PeerSyncTerminalState::NoPath => {
-                    // LXMPeer.sync: no link was made; begin_sync already applied the backoff step.
-                    peer.state = lxmf_core::constants::PeerState::Idle;
-                    peer.alive = false;
-                }
-                lxmf_core::propagation_sync::PeerSyncTerminalState::Throttled => {
-                    // LXMPeer.offer_response postpones by the class constant, not the configured throttle.
-                    peer.state = lxmf_core::constants::PeerState::Idle;
-                    peer.currently_transferring_messages = None;
-                    peer.next_sync_attempt = now + lxmf_core::constants::PN_STAMP_THROTTLE as f64;
-                }
-                lxmf_core::propagation_sync::PeerSyncTerminalState::NoAccess => {
-                    unpeered.push(result.peer_hash);
-                }
-                lxmf_core::propagation_sync::PeerSyncTerminalState::Failed => {
-                    peer.sync_failed();
-                }
+                self.peer_journal.peers.insert(result.peer_hash);
+                break;
             }
-            self.peer_journal.peers.insert(result.peer_hash);
         }
         for peer_hash in finished {
             self.peer_syncs.remove(&peer_hash);

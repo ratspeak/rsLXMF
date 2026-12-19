@@ -571,6 +571,7 @@ pub(crate) struct PreparedSyncOffer {
 }
 
 #[derive(Debug)]
+#[cfg_attr(not(feature = "runtime"), allow(dead_code))]
 pub(crate) enum InstallPreparedSyncOffer {
     Installed {
         offer: SyncOffer,
@@ -1684,7 +1685,7 @@ impl PropagationNode {
     /// Blocking compatibility helper returning full stored images for the valid
     /// 32-byte IDs in `get`. This does not restrict requests to a previous offer;
     /// the caller must validate that membership. The network task in
-    /// [`crate::propagation_sync`] filters responses and constructs the batch wire format.
+    /// `propagation_sync` filters responses and constructs the batch wire format.
     pub fn process_sync_get(&mut self, peer_hash: [u8; 16], get: &SyncGet) -> Vec<Vec<u8>> {
         if let Some(session) = self.sync_sessions.get_mut(&peer_hash) {
             session.process_get(get);

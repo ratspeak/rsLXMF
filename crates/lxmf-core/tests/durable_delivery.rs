@@ -394,6 +394,78 @@ fn answer_node_path(
     }
 }
 
+#[cfg(feature = "runtime")]
+/// A transport actor with a one-hop path to a peer over an interface whose
+/// 499-byte MTU cannot carry a Link.
+async fn path_over_a_small_interface() -> (
+    tokio::sync::mpsc::Sender<rns_transport::messages::TransportMessage>,
+    [u8; 16],
+) {
+    use rns_transport::constants::{InterfaceDirection, InterfaceMode};
+    use rns_transport::messages::{InboundPacket, InterfaceEntry, TransportMessage};
+    let (actor, tx) = rns_transport::actor::TransportActor::new();
+    let (driver_tx, driver_rx) = tokio::sync::mpsc::channel(8);
+    std::mem::forget(driver_rx);
+    let entry = InterfaceEntry::new(
+        "small".into(),
+        InterfaceMode::Full,
+        InterfaceDirection::bidirectional(),
+        3_515,
+        499,
+        driver_tx,
+    );
+    let owner = entry.owner.clone();
+    tx.send(TransportMessage::RegisterInterface { id: 7, entry })
+        .await
+        .unwrap();
+    // The fixture announce carries no stamp.
+    let policy = rns_transport::stamps::StampPolicy {
+        stamps_enforced: false,
+        ..Default::default()
+    };
+    tx.send(TransportMessage::SetStampPolicy { policy })
+        .await
+        .unwrap();
+    tokio::spawn(actor.run());
+    let identity = rns_identity::identity::Identity::new();
+    let dest = rns_identity::destination::Destination::hash_from_name_and_identity(
+        "lxmf.propagation",
+        Some(&identity.hash),
+    );
+    let announce =
+        rns_identity::announce::AnnounceData::create(&identity, "lxmf.propagation", None, None)
+            .unwrap();
+    let header = rns_wire::header::PacketHeader {
+        flags: rns_wire::flags::PacketFlags {
+            header_type: rns_wire::flags::HeaderType::Header1,
+            context_flag: false,
+            transport_type: rns_wire::flags::TransportType::Broadcast,
+            destination_type: rns_wire::flags::DestinationType::Single,
+            packet_type: rns_wire::flags::PacketType::Announce,
+        },
+        hops: 0,
+        transport_id: None,
+        destination_hash: dest,
+        context: rns_wire::context::PacketContext::None,
+    };
+    let mut raw = header.pack();
+    raw.extend(announce.pack());
+    tx.send(TransportMessage::InterfaceEvent {
+        interface_id: 7,
+        owner,
+        message: Box::new(TransportMessage::Inbound(InboundPacket {
+            raw: raw.into(),
+            interface_id: 7,
+            rssi: None,
+            snr: None,
+            q: None,
+        })),
+    })
+    .await
+    .unwrap();
+    (tx, dest)
+}
+
 fn reject_link_request(
     receiver: &mut tokio::sync::mpsc::Receiver<rns_transport::messages::TransportMessage>,
 ) {
@@ -417,10 +489,9 @@ fn reject_link_request(
     panic!("exact Link request dispatch channel was not staged");
 }
 #[test]
-fn link_capacity_failure_reaches_all_three_initiators_before_establishment_timeout() {
+fn link_capacity_failure_reaches_link_initiators_before_establishment_timeout() {
     use lxmf_core::link_delivery::{DeliveryResult, LinkDeliveryManager};
     use lxmf_core::propagation_client::{PropagationClient, PropagationClientState};
-    use lxmf_core::propagation_sync::{PeerSyncTerminalState, PropagationSyncTask};
     let (tx, mut rx) = tokio::sync::mpsc::channel(32);
     let mut delivery = LinkDeliveryManager::new(tx.clone(), None, None);
     delivery.set_link_request_stamper(unstamped());
@@ -442,17 +513,31 @@ fn link_capacity_failure_reaches_all_three_initiators_before_establishment_timeo
         client.transfer_status().state,
         PropagationClientState::Failed
     );
-    let (tx, mut rx) = tokio::sync::mpsc::channel(32);
-    let mut sync = PropagationSyncTask::new(tx, [8; 16]);
-    sync.set_link_request_stamper(unstamped());
-    assert!(sync.request_sync_now([3; 16]));
-    answer_node_path(&mut rx);
-    sync.tick();
-    reject_link_request(&mut rx);
-    sync.tick();
-    assert_eq!(
-        sync.take_terminal_peer_result().unwrap().state,
-        PeerSyncTerminalState::Failed
+}
+#[cfg(feature = "runtime")]
+#[tokio::test]
+async fn link_capacity_failure_fails_the_peer_sync_before_establishment_timeout() {
+    use lxmf_core::propagation_sync::{
+        PeerSync, PeerSyncContext, PeerSyncEvent, PeerSyncTerminalState,
+    };
+    let (tx, peer) = path_over_a_small_interface().await;
+    let node = lxmf_core::propagation_node::PropagationNode::new(
+        lxmf_core::propagation_node::PropagationNodeConfig::default(),
+        [8; 16],
+    );
+    let mut sync = PeerSync::spawn(
+        PeerSyncContext {
+            transport_tx: tx,
+            identity: rns_identity::identity::Identity::new(),
+            propagation_node: std::sync::Arc::new(std::sync::Mutex::new(node)),
+        },
+        lxmf_core::peer::OutboundOfferPolicy::unrestricted(peer),
+    );
+    let event = tokio::time::timeout(std::time::Duration::from_secs(5), sync.next_event())
+        .await
+        .unwrap();
+    assert!(
+        matches!(event, Some(PeerSyncEvent::Terminal(result)) if result.state == PeerSyncTerminalState::Failed)
     );
 }
 #[test]

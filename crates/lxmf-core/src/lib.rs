@@ -20,7 +20,7 @@
 //! | [`propagation`]       | In-memory propagation message index and selection             |
 //! | [`propagation_node`]  | Propagation-node role logic                        |
 //! | [`propagation_client`]| Client side of propagation sync                    |
-//! | [`propagation_sync`]  | Wire-level peer sync exchange                      |
+//! | [`propagation_sync`]  | Outbound peer sync on a runtime Link (`runtime`)   |
 //! | [`stamper`]           | Iterative and HKDF-expanded stamp workblocks       |
 //! | [`stamp_events`]      | Stamp work reported for an activity view           |
 //! | [`discovery_stamper`] | [`DiscoveryStamper`] impl for on-network discovery |
@@ -84,6 +84,7 @@ pub mod propagation_node;
 pub mod propagation_offer;
 pub mod propagation_send;
 pub mod propagation_store_v2;
+#[cfg(feature = "runtime")]
 pub mod propagation_sync;
 pub mod router;
 pub mod stamp_events;

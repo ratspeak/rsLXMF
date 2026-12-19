@@ -1,6 +1,6 @@
 //! Propagation offer/response values and local sync-session bookkeeping.
 //!
-//! The network task in [`crate::propagation_sync`] follows this exchange:
+//! The network task in `propagation_sync` follows this exchange:
 //!
 //! 1. Peer A opens a Link to Peer B.
 //! 2. A sends `/offer` with `[peering_key, transient_ids]`.
@@ -34,7 +34,7 @@ pub const SYNC_MSG_GET: u16 = 0x0002;
 /// The `/offer` request uses `[peering_key, unhandled_ids]` with a MessagePack
 /// binary key and binary IDs. This type's `MessageBase::pack` uses the default
 /// Serde representation, which encodes its byte vectors as integer arrays.
-/// [`crate::propagation_sync`] constructs the required binary wire values
+/// `propagation_sync` constructs the required binary wire values
 /// explicitly when sending the request.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SyncOffer {
