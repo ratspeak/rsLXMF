@@ -135,6 +135,20 @@ fn get_ids(input: Option<&[u8]>) -> impl Iterator<Item = PropagationTransientId>
     })
 }
 
+/// Smallest `/get` response ceiling for a hub, which holds a list of about
+/// 123,000 IDs. Python's `message_get_request` has no ceiling; four requests
+/// at this one fit rsReticulum's deferred-request budget together.
+pub const GET_RESPONSE_CEILING: usize = 4 * 1024 * 1024;
+
+/// The `/get` response ceiling for a hub accepting messages of up to
+/// `propagation_limit_bytes`: [`GET_RESPONSE_CEILING`], raised so the largest
+/// stored message still fits, within the runtime's 64 MiB deferred maximum.
+pub fn get_response_ceiling(propagation_limit_bytes: usize) -> usize {
+    GET_RESPONSE_CEILING
+        .max(propagation_limit_bytes.saturating_add(64))
+        .min(64 * 1024 * 1024)
+}
+
 /// Immediate GET response or deferred file-work plan. Listing and malformed
 /// requests can return bytes directly. Requests with wants or haves produce
 /// a plan for durable retirements and reads, including purge-only requests.
@@ -1416,8 +1430,11 @@ impl PropagationNode {
         )
     }
 
-    /// Plan a GET under a caller-reserved transfer budget. No native I/O occurs
-    /// here; resolve the plan on the worker retaining that reservation.
+    /// Plan a GET whose response fits `maximum_response_bytes`, the hub's
+    /// ceiling (see [`get_response_ceiling`]). The list holds every eligible ID
+    /// that fits it, smallest message first; a get is bounded by the client's
+    /// limit as in Python, with the ceiling as a safety cap. No native I/O
+    /// occurs here; resolve the plan on the worker retaining that reservation.
     pub fn handle_get_request_bounded(
         &mut self,
         request_data: &[u8],
@@ -1433,8 +1450,7 @@ impl PropagationNode {
             return GetRequestAction::Respond(vec![0xc0]);
         }
         if request.wants.is_none() && request.haves.is_none() {
-            // Select only the smallest IDs that fit. A list request cannot
-            // allocate an index proportional to the entire retained store.
+            // The smallest IDs that fit the response; the heap never outgrows it.
             let count = maximum_response_bytes.saturating_sub(5) / 34;
             let mut available = std::collections::BinaryHeap::new();
             for entry in self.store.entries() {
@@ -1462,30 +1478,14 @@ impl PropagationNode {
             }
             return GetRequestAction::Respond(response);
         }
-        // The deferred owner charges 16×raw input and 16 MiB scratch. Charge
-        // every retained ID/path before cloning it; unusual long local paths
-        // cannot exceed that reservation. Failure creates no retirement plan.
-        let mut planning_left = request_data
-            .len()
-            .saturating_mul(8)
-            .saturating_add(8 * 1024 * 1024);
+        // Planning holds at most one entry per message the client has stored.
         let mut retired_ids = HashSet::new();
         for tid in get_ids(request.haves) {
             if self
                 .store
                 .get(&tid)
                 .is_some_and(|e| e.destination_hash == *client_dest_hash)
-                && !retired_ids.contains(&tid)
             {
-                let path_len = self
-                    .object_paths
-                    .get(&tid)
-                    .map_or(0, |p| p.as_os_str().len());
-                let charge = 256usize.saturating_add(path_len.saturating_mul(2));
-                let Some(left) = planning_left.checked_sub(charge) else {
-                    return GetRequestAction::Respond(vec![0xc0]);
-                };
-                planning_left = left;
                 retired_ids.insert(tid);
             }
         }
@@ -1499,11 +1499,6 @@ impl PropagationNode {
                 && !seen.contains(&tid)
                 && let Some(path) = self.object_paths.get(&tid)
             {
-                let charge = 256usize.saturating_add(path.as_os_str().len().saturating_mul(2));
-                let Some(left) = planning_left.checked_sub(charge) else {
-                    return GetRequestAction::Respond(vec![0xc0]);
-                };
-                planning_left = left;
                 seen.insert(tid);
                 reads.push(PlannedRead {
                     path: path.clone(),
@@ -3258,6 +3253,84 @@ pub(crate) mod tests {
             ),
         );
         assert_eq!(OfferResponse::from_msgpack(&again), OfferResponse::WantAll);
+    }
+
+    /// `count` stored entries for `client`, with store-length object paths
+    /// and no files: planning never touches them.
+    fn insert_client_entries(
+        node: &mut PropagationNode,
+        client: [u8; 16],
+        count: usize,
+    ) -> Vec<PropagationTransientId> {
+        (0..count as u64)
+            .map(|i| {
+                let tid = rns_crypto::sha::full_hash(&i.to_be_bytes());
+                let entry = PropagationEntry::new_stamped(tid, tid, client, 200, 1.0);
+                assert!(node.store.insert(entry));
+                node.object_paths.insert(
+                    tid,
+                    PathBuf::from(format!(
+                        "/var/lib/lxmd/storage/lxmf/messagestore.v2/objects/{}.active",
+                        hex::encode(tid)
+                    )),
+                );
+                tid
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_get_plans_every_stored_have_and_want_however_large_the_request() {
+        use rmpv::Value;
+        let client = [0xBB; 16];
+        let mut node = durable_test_node(PropagationNodeConfig::default(), [0xAA; 16]);
+        let ids = insert_client_entries(&mut node, client, 61_000);
+        let list = |ids: &[PropagationTransientId]| {
+            Value::Array(ids.iter().map(|id| Value::Binary(id.to_vec())).collect())
+        };
+        let request = crate::encode_value(&Value::Array(vec![
+            list(&ids[60_000..]),
+            list(&ids[..60_000]),
+            Value::F64(1000.0),
+        ]));
+        let GetRequestAction::ServeFiles(plan) =
+            node.handle_get_request_bounded(&request, &client, GET_RESPONSE_CEILING)
+        else {
+            panic!("a get becomes a serve plan");
+        };
+        assert_eq!(plan.retirements.entries.len(), 60_000);
+        assert_eq!(plan.reads.len(), 1_000);
+        assert_eq!(plan.limit_bytes, Some(1_000_000.0));
+    }
+
+    #[test]
+    fn the_list_names_every_stored_id_that_fits_the_ceiling() {
+        let client = [0xBB; 16];
+        let mut node = durable_test_node(PropagationNodeConfig::default(), [0xAA; 16]);
+        let ids = insert_client_entries(&mut node, client, 61_000);
+        let (response, _) = node
+            .handle_get_request_bounded(&[0x92, 0xc0, 0xc0], &client, GET_RESPONSE_CEILING)
+            .into_response_with_served_count_bounded(GET_RESPONSE_CEILING);
+        let listed = rmpv::decode::read_value(&mut response.as_slice()).unwrap();
+        let mut listed = listed
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|id| <[u8; 32]>::try_from(id.as_slice().unwrap()).unwrap())
+            .collect::<Vec<_>>();
+        listed.sort();
+        let mut ids = ids;
+        ids.sort();
+        assert_eq!(listed, ids);
+        // The ceiling holds about 123,000 IDs.
+        assert_eq!((GET_RESPONSE_CEILING - 5) / 34, 123_361);
+    }
+
+    #[test]
+    fn the_get_ceiling_holds_the_largest_stored_message() {
+        assert_eq!(get_response_ceiling(256_000), GET_RESPONSE_CEILING);
+        assert_eq!(get_response_ceiling(10_240_000), 10_240_064);
+        assert_eq!(get_response_ceiling(usize::MAX), 64 * 1024 * 1024);
     }
 
     /// LXMRouter.lxmf_propagation claims a message whose stamp value is zero

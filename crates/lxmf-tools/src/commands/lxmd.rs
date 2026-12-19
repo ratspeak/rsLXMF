@@ -2316,9 +2316,9 @@ impl LxmdRunner {
             let get_access = control_state.clone();
             let get_workers = prop_get_workers.clone();
             let get_served = client_propagation_served_tx.clone();
-            let response_limit =
-                configured_kilobytes_to_bytes(config.propagation_limit_kb.as_f64())
-                    .clamp(1, 64 * 1024 * 1024);
+            let response_limit = lxmf_core::propagation_node::get_response_ceiling(
+                configured_kilobytes_to_bytes(config.propagation_limit_kb.as_f64()),
+            );
             if !prop_link_mgr.register_deferred_request_handler(
                 lxmf_core::constants::MESSAGE_GET_PATH,
                 rns_identity::destination::AllowPolicy::AllowAll,
