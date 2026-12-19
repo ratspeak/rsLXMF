@@ -4,12 +4,18 @@ use lxmf_core::propagation_node::{
     ValidatedOpaquePropagationBlob, read_planned_messages,
 };
 use rmpv::Value;
+/// A stored message: nodes drop one whose stamp is worth zero.
 fn payload(destination: [u8; 16]) -> Bytes {
     let recipient = rns_identity::identity::Identity::new();
-    let mut bytes = destination.to_vec();
-    bytes.extend_from_slice(&recipient.encrypt(b"private test payload", None).unwrap());
-    bytes.extend_from_slice(&[0; 32]);
-    bytes.into()
+    loop {
+        let mut bytes = destination.to_vec();
+        bytes.extend_from_slice(&recipient.encrypt(b"private test payload", None).unwrap());
+        bytes.extend_from_slice(&[0; 32]);
+        let bytes = Bytes::from(bytes);
+        if validated(bytes.clone()).stamp_value() > 0.0 {
+            return bytes;
+        }
+    }
 }
 fn validated(bytes: Bytes) -> ValidatedOpaquePropagationBlob {
     ValidatedOpaquePropagationBlob::validate(bytes, 0.0).unwrap()
