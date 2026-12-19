@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **Peer sync runs on rsReticulum's runtime Link**, as Python LXMF's `LXMPeer` uses `RNS.Link` and `RNS.Resource`. Offers above the Link MDU go out as request Resources, so a peer with a large backlog is offered it instead of 0 messages; large answers and multi-segment transfers arrive; and a long sync is no longer torn down after a fixed timeout. `PeerSync` replaces `PropagationSyncTask`; see the [1.6.1 migration guide](api/migrations/1.6.1.md).
+- `lxmf-core` has a default `runtime` feature, on `rns-runtime`.
+
 ## 1.6.0 - 2026-12-16
 
 - **Follows Python LXMF 1.3.2** with Reticulum 1.6.2 (rsReticulum 1.6.0), and reports LXMF 1.3.2, propagation-node announces included.

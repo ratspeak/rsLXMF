@@ -1929,24 +1929,34 @@ pub fn lxmf_core::propagation_store_v2::migrate_store_offline(&lxmf_core::propag
 pub fn lxmf_core::propagation_store_v2::open_store(&std::path::Path) -> core::io::error::Result<std::path::PathBuf>
 pub fn lxmf_core::propagation_store_v2::quarantine_summary(&std::path::Path) -> core::io::error::Result<lxmf_core::propagation_store_v2::QuarantineSummary>
 pub mod lxmf_core::propagation_sync
+pub enum lxmf_core::propagation_sync::PeerSyncEvent
+pub lxmf_core::propagation_sync::PeerSyncEvent::Dropped(alloc::vec::Vec<lxmf_core::types::PropagationTransientId>)
+pub lxmf_core::propagation_sync::PeerSyncEvent::Established
+pub lxmf_core::propagation_sync::PeerSyncEvent::Established::establishment_rate: core::option::Option<f64>
+pub lxmf_core::propagation_sync::PeerSyncEvent::Established::link_id: [u8; 16]
+pub lxmf_core::propagation_sync::PeerSyncEvent::Handled(alloc::vec::Vec<lxmf_core::types::PropagationTransientId>)
+pub lxmf_core::propagation_sync::PeerSyncEvent::Terminal(lxmf_core::propagation_sync::PeerSyncTerminalResult)
 pub enum lxmf_core::propagation_sync::PeerSyncTerminalState
 pub lxmf_core::propagation_sync::PeerSyncTerminalState::Complete
 pub lxmf_core::propagation_sync::PeerSyncTerminalState::Failed
 pub lxmf_core::propagation_sync::PeerSyncTerminalState::NoAccess
 pub lxmf_core::propagation_sync::PeerSyncTerminalState::NoPath
 pub lxmf_core::propagation_sync::PeerSyncTerminalState::Throttled
-pub enum lxmf_core::propagation_sync::SyncTaskState
-pub lxmf_core::propagation_sync::SyncTaskState::AwaitingResponse
-pub lxmf_core::propagation_sync::SyncTaskState::Complete
-pub lxmf_core::propagation_sync::SyncTaskState::Establishing
-pub lxmf_core::propagation_sync::SyncTaskState::Failed
-pub lxmf_core::propagation_sync::SyncTaskState::Idle
-pub lxmf_core::propagation_sync::SyncTaskState::NoAccess
-pub lxmf_core::propagation_sync::SyncTaskState::NoPath
-pub lxmf_core::propagation_sync::SyncTaskState::Offering
-pub lxmf_core::propagation_sync::SyncTaskState::PathRequested
-pub lxmf_core::propagation_sync::SyncTaskState::Throttled
-pub lxmf_core::propagation_sync::SyncTaskState::Transferring
+pub struct lxmf_core::propagation_sync::PeerSync
+impl lxmf_core::propagation_sync::PeerSync
+pub fn lxmf_core::propagation_sync::PeerSync::spawn(lxmf_core::propagation_sync::PeerSyncContext, lxmf_core::peer::OutboundOfferPolicy) -> lxmf_core::propagation_sync::PeerSyncHandle
+pub struct lxmf_core::propagation_sync::PeerSyncContext
+pub lxmf_core::propagation_sync::PeerSyncContext::identity: rns_identity::identity::Identity
+pub lxmf_core::propagation_sync::PeerSyncContext::propagation_node: alloc::sync::Arc<std::sync::poison::mutex::Mutex<lxmf_core::propagation_node::PropagationNode>>
+pub lxmf_core::propagation_sync::PeerSyncContext::transport_tx: tokio::sync::mpsc::bounded::Sender<rns_transport::messages::TransportMessage>
+pub struct lxmf_core::propagation_sync::PeerSyncHandle
+impl lxmf_core::propagation_sync::PeerSyncHandle
+pub fn lxmf_core::propagation_sync::PeerSyncHandle::cancel(self)
+pub async fn lxmf_core::propagation_sync::PeerSyncHandle::next_event(&mut self) -> core::option::Option<lxmf_core::propagation_sync::PeerSyncEvent>
+pub fn lxmf_core::propagation_sync::PeerSyncHandle::peer_hash(&self) -> [u8; 16]
+pub fn lxmf_core::propagation_sync::PeerSyncHandle::try_next_event(&mut self) -> core::option::Option<lxmf_core::propagation_sync::PeerSyncEvent>
+impl core::ops::drop::Drop for lxmf_core::propagation_sync::PeerSyncHandle
+pub fn lxmf_core::propagation_sync::PeerSyncHandle::drop(&mut self)
 pub struct lxmf_core::propagation_sync::PeerSyncTerminalResult
 pub lxmf_core::propagation_sync::PeerSyncTerminalResult::generation_exhausted: bool
 pub lxmf_core::propagation_sync::PeerSyncTerminalResult::link_establishment_rate: core::option::Option<f64>
@@ -1957,28 +1967,6 @@ pub lxmf_core::propagation_sync::PeerSyncTerminalResult::peer_hash: [u8; 16]
 pub lxmf_core::propagation_sync::PeerSyncTerminalResult::state: lxmf_core::propagation_sync::PeerSyncTerminalState
 pub lxmf_core::propagation_sync::PeerSyncTerminalResult::sync_transfer_rate: core::option::Option<f64>
 pub lxmf_core::propagation_sync::PeerSyncTerminalResult::tx_bytes: u64
-pub struct lxmf_core::propagation_sync::PropagationSyncTask
-pub lxmf_core::propagation_sync::PropagationSyncTask::propagation_node: alloc::sync::Arc<std::sync::poison::mutex::Mutex<lxmf_core::propagation_node::PropagationNode>>
-pub lxmf_core::propagation_sync::PropagationSyncTask::state: lxmf_core::propagation_sync::SyncTaskState
-impl lxmf_core::propagation_sync::PropagationSyncTask
-pub fn lxmf_core::propagation_sync::PropagationSyncTask::cancel_peer_sync(&mut self, &[u8; 16]) -> bool
-pub fn lxmf_core::propagation_sync::PropagationSyncTask::drain_events(&mut self, &std::collections::hash::map::HashMap<alloc::string::String, [u8; 64]>)
-pub fn lxmf_core::propagation_sync::PropagationSyncTask::message_count(&self) -> usize
-pub fn lxmf_core::propagation_sync::PropagationSyncTask::new(tokio::sync::mpsc::bounded::Sender<rns_transport::messages::TransportMessage>, [u8; 16]) -> Self
-pub fn lxmf_core::propagation_sync::PropagationSyncTask::node_dest_hash(&self) -> core::option::Option<[u8; 16]>
-pub fn lxmf_core::propagation_sync::PropagationSyncTask::peer(&self) -> core::option::Option<&lxmf_core::peer::LxmPeer>
-pub fn lxmf_core::propagation_sync::PropagationSyncTask::provide_link_request_keys(&mut self, [u8; 16], rns_link::handshake::EphemeralKeys)
-pub fn lxmf_core::propagation_sync::PropagationSyncTask::request_sync_now(&mut self, [u8; 16]) -> bool
-pub fn lxmf_core::propagation_sync::PropagationSyncTask::request_sync_now_with_policy(&mut self, lxmf_core::peer::OutboundOfferPolicy) -> bool
-pub fn lxmf_core::propagation_sync::PropagationSyncTask::set_identity(&mut self, [u8; 64], rns_crypto::ed25519::Ed25519PrivateKey)
-pub fn lxmf_core::propagation_sync::PropagationSyncTask::set_link_request_stamper(&mut self, rns_link::stamp::LinkRequestStamper)
-pub fn lxmf_core::propagation_sync::PropagationSyncTask::set_node(&mut self, [u8; 16])
-pub fn lxmf_core::propagation_sync::PropagationSyncTask::take_dropped_unhandled_updates(&mut self) -> alloc::vec::Vec<lxmf_core::types::PropagationTransientId>
-pub fn lxmf_core::propagation_sync::PropagationSyncTask::take_handled_updates(&mut self) -> alloc::vec::Vec<lxmf_core::types::PropagationTransientId>
-pub fn lxmf_core::propagation_sync::PropagationSyncTask::take_terminal_peer_result(&mut self) -> core::option::Option<lxmf_core::propagation_sync::PeerSyncTerminalResult>
-pub fn lxmf_core::propagation_sync::PropagationSyncTask::tick(&mut self)
-pub fn lxmf_core::propagation_sync::PropagationSyncTask::with_shared_node(tokio::sync::mpsc::bounded::Sender<rns_transport::messages::TransportMessage>, alloc::sync::Arc<std::sync::poison::mutex::Mutex<lxmf_core::propagation_node::PropagationNode>>) -> Self
-pub fn lxmf_core::propagation_sync::PropagationSyncTask::with_storage(tokio::sync::mpsc::bounded::Sender<rns_transport::messages::TransportMessage>, [u8; 16], std::path::PathBuf) -> core::io::error::Result<Self>
 pub mod lxmf_core::router
 pub enum lxmf_core::router::DirectReusableLinkState
 pub lxmf_core::router::DirectReusableLinkState::Active

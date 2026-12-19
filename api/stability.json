@@ -14,8 +14,8 @@
     "commit": "b8d7afce73f7f098706029361568e63f22888ea3"
   },
   "compatibilityFloor": {
-    "evidenceCommit": "d5394aadbbd2f1540eebf88ec0634cfe210bc0dd",
-    "sourceCommit": "d5394aadbbd2f1540eebf88ec0634cfe210bc0dd"
+    "evidenceCommit": "fb4b47be5eccfff399e66f8bfa028582c3a83830",
+    "sourceCommit": "fb4b47be5eccfff399e66f8bfa028582c3a83830"
   },
   "packages": [
     {
@@ -24,8 +24,8 @@
       "tier": "candidate-stable",
       "compatibility": "reviewed-snapshot",
       "snapshot": "api/snapshots/lxmf-core.txt",
-      "itemCount": 2522,
-      "sha256": "83784d4f47b4764f80cd982413352f75a52e7adfb4bb00b1d3ac447ec216b685"
+      "itemCount": 2510,
+      "sha256": "12b89fd3b67caf7c18e119cd75b71c99ec3e9a49b5f381656b85ca9beb43053f"
     },
     {
       "name": "lxmf-tools",
@@ -39,15 +39,43 @@
   ],
   "approvedBreakingChanges": {
     "releaseLine": "1.6",
-    "migrationGuide": "api/migrations/1.6.md",
+    "migrationGuide": "api/migrations/1.6.1.md",
     "removed": {
       "lxmf-core": [
-        "pub const lxmf_core::discovery_stamper::DISCOVERY_MAX_ITERATIONS: u64",
-        "pub const lxmf_core::discovery_stamper::DISCOVERY_WORKBLOCK_EXPAND_ROUNDS: usize",
-        "pub fn lxmf_core::discovery_stamper::generate_discovery_stamp(&[u8; 32], u8, u64) -> core::option::Option<[u8; 32]>"
-      ],
-      "lxmf-tools": [
-        "pub lxmf_tools::lxmd_cli::Args::relay_writers_stopped: bool"
+        "impl lxmf_core::propagation_sync::PropagationSyncTask",
+        "pub enum lxmf_core::propagation_sync::SyncTaskState",
+        "pub fn lxmf_core::propagation_sync::PropagationSyncTask::cancel_peer_sync(&mut self, &[u8; 16]) -> bool",
+        "pub fn lxmf_core::propagation_sync::PropagationSyncTask::drain_events(&mut self, &std::collections::hash::map::HashMap<alloc::string::String, [u8; 64]>)",
+        "pub fn lxmf_core::propagation_sync::PropagationSyncTask::message_count(&self) -> usize",
+        "pub fn lxmf_core::propagation_sync::PropagationSyncTask::new(tokio::sync::mpsc::bounded::Sender<rns_transport::messages::TransportMessage>, [u8; 16]) -> Self",
+        "pub fn lxmf_core::propagation_sync::PropagationSyncTask::node_dest_hash(&self) -> core::option::Option<[u8; 16]>",
+        "pub fn lxmf_core::propagation_sync::PropagationSyncTask::peer(&self) -> core::option::Option<&lxmf_core::peer::LxmPeer>",
+        "pub fn lxmf_core::propagation_sync::PropagationSyncTask::provide_link_request_keys(&mut self, [u8; 16], rns_link::handshake::EphemeralKeys)",
+        "pub fn lxmf_core::propagation_sync::PropagationSyncTask::request_sync_now(&mut self, [u8; 16]) -> bool",
+        "pub fn lxmf_core::propagation_sync::PropagationSyncTask::request_sync_now_with_policy(&mut self, lxmf_core::peer::OutboundOfferPolicy) -> bool",
+        "pub fn lxmf_core::propagation_sync::PropagationSyncTask::set_identity(&mut self, [u8; 64], rns_crypto::ed25519::Ed25519PrivateKey)",
+        "pub fn lxmf_core::propagation_sync::PropagationSyncTask::set_link_request_stamper(&mut self, rns_link::stamp::LinkRequestStamper)",
+        "pub fn lxmf_core::propagation_sync::PropagationSyncTask::set_node(&mut self, [u8; 16])",
+        "pub fn lxmf_core::propagation_sync::PropagationSyncTask::take_dropped_unhandled_updates(&mut self) -> alloc::vec::Vec<lxmf_core::types::PropagationTransientId>",
+        "pub fn lxmf_core::propagation_sync::PropagationSyncTask::take_handled_updates(&mut self) -> alloc::vec::Vec<lxmf_core::types::PropagationTransientId>",
+        "pub fn lxmf_core::propagation_sync::PropagationSyncTask::take_terminal_peer_result(&mut self) -> core::option::Option<lxmf_core::propagation_sync::PeerSyncTerminalResult>",
+        "pub fn lxmf_core::propagation_sync::PropagationSyncTask::tick(&mut self)",
+        "pub fn lxmf_core::propagation_sync::PropagationSyncTask::with_shared_node(tokio::sync::mpsc::bounded::Sender<rns_transport::messages::TransportMessage>, alloc::sync::Arc<std::sync::poison::mutex::Mutex<lxmf_core::propagation_node::PropagationNode>>) -> Self",
+        "pub fn lxmf_core::propagation_sync::PropagationSyncTask::with_storage(tokio::sync::mpsc::bounded::Sender<rns_transport::messages::TransportMessage>, [u8; 16], std::path::PathBuf) -> core::io::error::Result<Self>",
+        "pub lxmf_core::propagation_sync::PropagationSyncTask::propagation_node: alloc::sync::Arc<std::sync::poison::mutex::Mutex<lxmf_core::propagation_node::PropagationNode>>",
+        "pub lxmf_core::propagation_sync::PropagationSyncTask::state: lxmf_core::propagation_sync::SyncTaskState",
+        "pub lxmf_core::propagation_sync::SyncTaskState::AwaitingResponse",
+        "pub lxmf_core::propagation_sync::SyncTaskState::Complete",
+        "pub lxmf_core::propagation_sync::SyncTaskState::Establishing",
+        "pub lxmf_core::propagation_sync::SyncTaskState::Failed",
+        "pub lxmf_core::propagation_sync::SyncTaskState::Idle",
+        "pub lxmf_core::propagation_sync::SyncTaskState::NoAccess",
+        "pub lxmf_core::propagation_sync::SyncTaskState::NoPath",
+        "pub lxmf_core::propagation_sync::SyncTaskState::Offering",
+        "pub lxmf_core::propagation_sync::SyncTaskState::PathRequested",
+        "pub lxmf_core::propagation_sync::SyncTaskState::Throttled",
+        "pub lxmf_core::propagation_sync::SyncTaskState::Transferring",
+        "pub struct lxmf_core::propagation_sync::PropagationSyncTask"
       ]
     }
   }
