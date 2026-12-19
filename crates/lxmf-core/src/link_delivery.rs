@@ -36,7 +36,7 @@ use rns_transport::link_messages::DestinationEvent;
 use rns_transport::messages::{
     InterfaceId, LinkEndpointBindResult, LinkEndpointBinding, LinkEndpointLifecycleEvent,
     LinkEndpointRole, LinkEndpointSendResult, LinkEndpointUnbindResult, OutboundRequest,
-    TransportMessage, TransportQueryResponse,
+    TransportMessage,
 };
 use tokio::sync::mpsc::error::TrySendError;
 use tokio::sync::{mpsc, oneshot};
@@ -5868,17 +5868,6 @@ pub(crate) fn link_transfer(
     let mut transfer = OutboundTransfer::from_prebuilt(resource, rtt);
     transfer.advertisement_mdu = link.mdu;
     transfer
-}
-
-/// Transport's answer to `GetNextHopHardwareMtu`, if it has arrived; a
-/// missing answer falls back to the base MTU rather than waiting.
-pub(crate) fn answered_hardware_mtu(
-    receiver: &mut oneshot::Receiver<TransportQueryResponse>,
-) -> Option<u32> {
-    match receiver.try_recv() {
-        Ok(TransportQueryResponse::IntResult(mtu)) => u32::try_from(mtu).ok(),
-        _ => None,
-    }
 }
 
 /// The MTU a new link request signals (Link.py): the next hop's

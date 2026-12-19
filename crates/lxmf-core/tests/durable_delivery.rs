@@ -377,23 +377,6 @@ fn unstamped() -> rns_link::stamp::LinkRequestStamper {
     })
 }
 
-fn answer_node_path(
-    receiver: &mut tokio::sync::mpsc::Receiver<rns_transport::messages::TransportMessage>,
-) {
-    use rns_transport::messages::{TransportMessage, TransportQuery, TransportQueryResponse};
-    while let Ok(message) = receiver.try_recv() {
-        if let TransportMessage::Rpc {
-            query: TransportQuery::HasPath { .. },
-            response_tx,
-        } = message
-        {
-            response_tx
-                .send(TransportQueryResponse::BoolResult(true))
-                .unwrap();
-        }
-    }
-}
-
 #[cfg(feature = "runtime")]
 /// A transport actor with a one-hop path to a peer over an interface whose
 /// 499-byte MTU cannot carry a Link.
@@ -491,7 +474,6 @@ fn reject_link_request(
 #[test]
 fn link_capacity_failure_reaches_link_initiators_before_establishment_timeout() {
     use lxmf_core::link_delivery::{DeliveryResult, LinkDeliveryManager};
-    use lxmf_core::propagation_client::{PropagationClient, PropagationClientState};
     let (tx, mut rx) = tokio::sync::mpsc::channel(32);
     let mut delivery = LinkDeliveryManager::new(tx.clone(), None, None);
     delivery.set_link_request_stamper(unstamped());
@@ -500,19 +482,24 @@ fn link_capacity_failure_reaches_link_initiators_before_establishment_timeout() 
     assert!(delivery.tick().iter().any(
         |result| matches!(result,DeliveryResult::Failed {reason,..} if reason.contains("499"))
     ));
-    let (tx, mut rx) = tokio::sync::mpsc::channel(32);
-    let mut client = PropagationClient::new(tx, None, None);
-    client.set_link_request_stamper(unstamped());
-    client.set_propagation_node([3; 16]);
+}
+#[cfg(feature = "runtime")]
+#[tokio::test]
+async fn link_capacity_failure_fails_the_download_before_establishment_timeout() {
+    use lxmf_core::propagation_client::{PropagationClient, PropagationClientState};
+    let (tx, node) = path_over_a_small_interface().await;
+    let mut client = PropagationClient::new(tx, rns_identity::identity::Identity::new());
+    client.set_propagation_node(node);
     assert!(client.start_download());
-    answer_node_path(&mut rx);
-    client.tick();
-    reject_link_request(&mut rx);
-    client.tick();
-    assert_eq!(
-        client.transfer_status().state,
-        PropagationClientState::Failed
-    );
+    tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        while !client.state().is_terminal() {
+            client.tick();
+            tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!(client.state(), PropagationClientState::LinkFailed);
 }
 #[cfg(feature = "runtime")]
 #[tokio::test]
@@ -540,24 +527,31 @@ async fn link_capacity_failure_fails_the_peer_sync_before_establishment_timeout(
         matches!(event, Some(PeerSyncEvent::Terminal(result)) if result.state == PeerSyncTerminalState::Failed)
     );
 }
-#[test]
-fn canceled_download_closes_exact_request_admission_reply() {
+#[cfg(feature = "runtime")]
+#[tokio::test]
+async fn a_cancelled_download_stops_establishing_its_link() {
+    use lxmf_core::propagation_client::{PropagationClient, PropagationClientState};
     let (tx, mut rx) = tokio::sync::mpsc::channel(32);
-    let mut client = lxmf_core::propagation_client::PropagationClient::new(tx, None, None);
-    client.set_link_request_stamper(unstamped());
+    let mut client = PropagationClient::new(tx, rns_identity::identity::Identity::new());
     client.set_propagation_node([3; 16]);
     assert!(client.start_download());
-    answer_node_path(&mut rx);
-    client.tick();
+    let rpc = tokio::time::timeout(std::time::Duration::from_secs(5), rx.recv())
+        .await
+        .unwrap();
+    assert!(matches!(
+        rpc,
+        Some(rns_transport::messages::TransportMessage::Rpc { .. })
+    ));
     client.cancel_download();
-    let mut found = false;
-    while let Ok(message) = rx.try_recv() {
-        if let rns_transport::messages::TransportMessage::SendLinkRequest { result_tx, .. } =
-            message
-        {
-            assert!(result_tx.is_closed());
-            found = true;
-        }
-    }
-    assert!(found);
+    assert_eq!(client.state(), PropagationClientState::Idle);
+    let Some(rns_transport::messages::TransportMessage::Rpc { response_tx, .. }) = rpc else {
+        unreachable!()
+    };
+    tokio::task::yield_now().await;
+    assert!(
+        response_tx.is_closed(),
+        "the aborted step dropped its query"
+    );
+    client.tick();
+    assert_eq!(client.state(), PropagationClientState::Idle);
 }

@@ -317,6 +317,7 @@ pub enum DownloadAdmissionOutcome {
     Rejected(SuppressionReason),
 }
 
+#[cfg_attr(not(feature = "runtime"), allow(dead_code))]
 pub(crate) struct AdmissionResolution {
     pub generation: u64,
     pub scope: AdmissionScope,
@@ -343,6 +344,7 @@ impl std::fmt::Debug for DownloadAdmissionToken {
 }
 
 impl DownloadAdmissionToken {
+    #[cfg_attr(not(feature = "runtime"), allow(dead_code))]
     pub(crate) fn new(
         scope: AdmissionScope,
         generation: u64,
@@ -424,6 +426,7 @@ pub struct DownloadedPropagationMessage {
 }
 
 impl DownloadedPropagationMessage {
+    #[cfg_attr(not(feature = "runtime"), allow(dead_code))]
     pub(crate) fn new(data: Bytes, token: DownloadAdmissionToken) -> Self {
         Self { data, token }
     }
@@ -438,11 +441,13 @@ impl DownloadedPropagationMessage {
     }
 }
 
+#[cfg_attr(not(feature = "runtime"), allow(dead_code))]
 fn raw_budget() -> &'static Arc<Semaphore> {
     static BUDGET: OnceLock<Arc<Semaphore>> = OnceLock::new();
     BUDGET.get_or_init(|| Arc::new(Semaphore::new(MAX_RETAINED_DOWNLOAD_BYTES)))
 }
 
+#[cfg_attr(not(feature = "runtime"), allow(dead_code))]
 struct RetainedResponse {
     bytes: Bytes,
     _credit: OwnedSemaphorePermit,
@@ -455,6 +460,7 @@ impl AsRef<[u8]> for RetainedResponse {
 
 /// Credit follows every Bytes clone/slice, including payloads in cancelled
 /// blocking workers. Moving a response out of the client never releases it.
+#[cfg_attr(not(feature = "runtime"), allow(dead_code))]
 pub(crate) fn retain_response(
     bytes: Bytes,
     local_limit: usize,

@@ -2728,13 +2728,9 @@ impl LxmdRunner {
         if runner.config.propagation_enabled || runner.config.outbound_propagation_node.is_some() {
             let mut client = lxmf_core::propagation_client::PropagationClient::new(
                 transport_tx.clone(),
-                Some(runner.identity.get_public_key()),
-                runner.identity.get_signing_key(),
+                runner.identity.clone(),
             );
             client.set_delivery_limit(runner.config.delivery_transfer_max_accepted_size);
-            client.set_link_request_stamper(rns_runtime::link_stamp::blocking_stamper(
-                transport_tx.clone(),
-            ));
             if let Some(ref node_hex) = runner.config.outbound_propagation_node {
                 match hex::decode(node_hex) {
                     Ok(bytes) if bytes.len() == 16 => {
@@ -4548,7 +4544,6 @@ impl LxmdRunner {
             }
             client.replace_durable_haves(locally_delivered_ids);
             client.set_retain_synced_on_node(retain_synced_on_node);
-            client.drain_events(&self.known_identities);
             client.tick();
 
             downloaded_messages = client.take_downloaded_messages();
