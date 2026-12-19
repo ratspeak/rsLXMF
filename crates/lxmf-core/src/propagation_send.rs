@@ -120,22 +120,29 @@ fn outbound_pn_cost(cost: f64) -> f64 {
     cost.clamp(0.0, crate::stamper::STAMP_COST_CAP)
 }
 
+/// A node stores no message whose stamp is worth 0 (`lxmf_propagation`), which
+/// a cost-0 stamp can be, so such a stamp is made again.
 fn generate_pn_stamp(
     transient_id: &[u8; 32],
     cost: f64,
     ctl: &StampControl,
 ) -> Result<([u8; 32], f64), MessageError> {
-    crate::stamp_events::generate_reported(
-        crate::stamp_events::StampWork::Propagation {
-            transient_id: *transient_id,
-        },
-        transient_id,
-        outbound_pn_cost(cost),
-        STAMP_WORKBLOCK_EXPAND_ROUNDS_PN,
-        ctl,
-    )
-    .map_err(|e| MessageError::PackFailed(format!("PN stamp generation failed: {e}")))?
-    .ok_or_else(|| MessageError::PackFailed("PN stamp generation cancelled".into()))
+    loop {
+        let (stamp, value) = crate::stamp_events::generate_reported(
+            crate::stamp_events::StampWork::Propagation {
+                transient_id: *transient_id,
+            },
+            transient_id,
+            outbound_pn_cost(cost),
+            STAMP_WORKBLOCK_EXPAND_ROUNDS_PN,
+            ctl,
+        )
+        .map_err(|e| MessageError::PackFailed(format!("PN stamp generation failed: {e}")))?
+        .ok_or_else(|| MessageError::PackFailed("PN stamp generation cancelled".into()))?;
+        if crate::stamper::stamp_value(transient_id, &stamp) > 0.0 {
+            return Ok((stamp, value));
+        }
+    }
 }
 
 impl PropagationEnvelope {
@@ -275,6 +282,16 @@ mod tests {
     use super::*;
     use crate::constants::DeliveryMethod;
     use crate::message::LxMessageDraft;
+    /// About 0.27% of cost-0 stamps are worth 0; none of them is sent.
+    #[test]
+    fn a_cost_zero_stamp_is_never_worth_zero() {
+        for n in 0u32..4000 {
+            let transient_id = rns_crypto::sha::full_hash(&n.to_be_bytes());
+            let (stamp, _) =
+                generate_pn_stamp(&transient_id, 0.0, &StampControl::default()).unwrap();
+            assert!(crate::stamper::stamp_value(&transient_id, &stamp) > 0.0);
+        }
+    }
     #[test]
     fn offline_recipient_key_is_sufficient_and_zero_cost_is_explicit() {
         let policy = AdvertisedNodePolicy {
