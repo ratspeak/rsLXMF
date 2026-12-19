@@ -7,11 +7,10 @@ use crate::admission::{
 };
 use crate::propagation_node::tests::durable_test_node;
 use crate::propagation_node::{GET_RESPONSE_CEILING, PropagationNode, PropagationNodeConfig};
+use crate::test_links::pipe;
 use rns_identity::destination::{AllowPolicy, Destination};
 use rns_runtime::destination_runtime::{DestinationRuntimeOptions, RegisteredDestination};
 use rns_runtime::link_manager::{DestinationAnnounceOptions, RequestOutcome};
-use rns_transport::constants::{InterfaceDirection, InterfaceMode};
-use rns_transport::messages::{InboundPacket, InterfaceEntry};
 use std::sync::Mutex;
 
 /// One `/get` the hub answered.
@@ -157,84 +156,6 @@ impl Hub {
             task.abort();
         }
     }
-}
-
-/// Two transport actors joined by one interface each way.
-async fn pipe() -> (
-    mpsc::Sender<TransportMessage>,
-    mpsc::Sender<TransportMessage>,
-    Vec<JoinHandle<()>>,
-) {
-    // Upstream's default announce value takes seconds to stamp in a debug build.
-    let policy = rns_transport::stamps::StampPolicy {
-        stamps_enforced: false,
-        lr_stamps_enforced: false,
-        destination_value: 8.0,
-        destination_cost: 6.0,
-        pr_value: 8.0,
-        pr_cost: 6.0,
-        lr_cost: 2.0,
-        ..Default::default()
-    };
-    rns_runtime::destination_stamper::configure(policy.clone(), None);
-    async fn side(
-        policy: rns_transport::stamps::StampPolicy,
-    ) -> (
-        mpsc::Sender<TransportMessage>,
-        rns_transport::InterfaceTransportSender,
-        mpsc::Receiver<Bytes>,
-        JoinHandle<()>,
-    ) {
-        let (actor, tx) = rns_transport::actor::TransportActor::new();
-        tx.send(TransportMessage::SetStampPolicy { policy })
-            .await
-            .unwrap();
-        let (out_tx, out_rx) = mpsc::channel(1024);
-        let mut entry = InterfaceEntry::new(
-            "pipe".into(),
-            InterfaceMode::Full,
-            InterfaceDirection::bidirectional(),
-            1_000_000,
-            500,
-            out_tx,
-        );
-        let incoming = rns_transport::InterfaceTransportSender::new(1, tx.clone());
-        entry.owner = incoming.owner();
-        entry.owner.mark_registered();
-        entry.ingress = rns_transport::ingress::IngressController::disabled();
-        tx.send(TransportMessage::RegisterInterface { id: 1, entry })
-            .await
-            .unwrap();
-        (tx, incoming, out_rx, tokio::spawn(actor.run()))
-    }
-    fn forward(
-        mut out_rx: mpsc::Receiver<Bytes>,
-        incoming: rns_transport::InterfaceTransportSender,
-    ) -> JoinHandle<()> {
-        tokio::spawn(async move {
-            while let Some(raw) = out_rx.recv().await {
-                let event = incoming.event(TransportMessage::Inbound(InboundPacket {
-                    raw,
-                    interface_id: 1,
-                    rssi: None,
-                    snr: None,
-                    q: None,
-                }));
-                if incoming.actor_sender().send(event).await.is_err() {
-                    break;
-                }
-            }
-        })
-    }
-    let (client_tx, client_in, client_out, client_actor) = side(policy.clone()).await;
-    let (hub_tx, hub_in, hub_out, hub_actor) = side(policy).await;
-    let tasks = vec![
-        client_actor,
-        hub_actor,
-        forward(client_out, hub_in),
-        forward(hub_out, client_in),
-    ];
-    (client_tx, hub_tx, tasks)
 }
 
 fn node() -> Arc<Mutex<PropagationNode>> {

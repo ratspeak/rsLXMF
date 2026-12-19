@@ -66,6 +66,8 @@ macro_rules! ago_or_skip {
 pub mod admission;
 pub mod admission_store;
 pub mod constants;
+#[cfg(feature = "runtime")]
+pub mod delivery_links;
 pub mod delivery_ratchet;
 pub mod discovery_stamper;
 pub mod handlers;
@@ -93,6 +95,8 @@ pub mod stamp_events;
 pub mod stamper;
 pub mod state_store;
 pub mod sync;
+#[cfg(all(test, feature = "runtime"))]
+mod test_links;
 pub mod ticket;
 pub mod types;
 
