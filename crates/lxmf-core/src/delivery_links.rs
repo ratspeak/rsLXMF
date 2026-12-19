@@ -38,7 +38,9 @@ use rns_runtime::link_session::{
     LinkSessionResourceOffer, PacketDeliveryOutcome,
 };
 use rns_runtime::resource_source::ResourceOptions;
-use rns_runtime::reticulum::{LinkConnectOptions, connect_link_on_transport};
+use rns_runtime::reticulum::{
+    LinkConnectError, LinkConnectOptions, ReticulumHandle, connect_link_on_transport,
+};
 use rns_transport::messages::TransportMessage;
 use tokio::sync::{mpsc, oneshot};
 use tokio::task::JoinHandle;
@@ -479,6 +481,7 @@ enum Internal {
 pub struct DeliveryLinks {
     transport_tx: mpsc::Sender<TransportMessage>,
     identity: Identity,
+    runtime: Option<ReticulumHandle>,
     /// Our `lxmf.delivery` destination, which identifies on direct Links.
     delivery_hash: [u8; 16],
     direct: HashMap<[u8; 16], DirectLink>,
@@ -512,6 +515,7 @@ impl DeliveryLinks {
                 Some(&identity.hash),
             ),
             identity,
+            runtime: None,
             direct: HashMap::new(),
             backchannel: HashMap::new(),
             propagation,
@@ -533,6 +537,12 @@ impl DeliveryLinks {
                 completion: RwLock::new(None),
             }),
         }
+    }
+
+    /// Open Links through `runtime`, whose path table and first-hop timeout
+    /// set their establishment timeout, as a shared-instance client needs.
+    pub fn set_runtime(&mut self, runtime: ReticulumHandle) {
+        self.runtime = Some(runtime);
     }
 
     /// Deposit over `slot`'s Link, shared with Offline Inbox downloads
@@ -808,8 +818,7 @@ impl DeliveryLinks {
     /// `RNS.Link(destination)` with `process_outbound` as its established
     /// callback. Peer packets are proved as `delivery_packet` proves them.
     fn open_direct(&mut self, dest: [u8; 16]) {
-        let transport_tx = self.transport_tx.clone();
-        let identity = self.identity.clone();
+        let connect = self.connector();
         let internal = self.internal_tx.clone();
         let task = tokio::spawn(async move {
             let options = LinkConnectOptions {
@@ -817,7 +826,8 @@ impl DeliveryLinks {
                 proof_strategy: ProofStrategy::ProveAll,
                 ..LinkConnectOptions::default()
             };
-            let result = connect_link_on_transport(&transport_tx, dest, identity, options)
+            let result = connect
+                .connect(dest, options)
                 .await
                 .map_err(|error| error.to_string());
             let _ = internal.send(Internal::DirectOpened { dest, result });
@@ -833,8 +843,7 @@ impl DeliveryLinks {
 
     /// The outbound propagation Link, `set_packet_callback(propagation_transfer_signalling_packet)`.
     fn open_propagation(&mut self, node: [u8; 16]) {
-        let transport_tx = self.transport_tx.clone();
-        let identity = self.identity.clone();
+        let connect = self.connector();
         let internal = self.internal_tx.clone();
         let slot = self.propagation.clone();
         let task = tokio::spawn(async move {
@@ -843,10 +852,7 @@ impl DeliveryLinks {
                 ..LinkConnectOptions::default()
             };
             let result = slot
-                .open(
-                    node,
-                    connect_link_on_transport(&transport_tx, node, identity, options),
-                )
+                .open(node, connect.connect(node, options))
                 .await
                 .map(|link| LinkHandle::initiator(link.handle.clone()))
                 .map_err(|error| error.to_string());
@@ -854,6 +860,14 @@ impl DeliveryLinks {
         });
         tracing::debug!(node = %hex_encode(&node), "establishing propagation node link");
         self.propagation_opening = Some((node, task));
+    }
+
+    fn connector(&self) -> Connector {
+        Connector {
+            transport_tx: self.transport_tx.clone(),
+            runtime: self.runtime.clone(),
+            identity: self.identity.clone(),
+        }
     }
 
     /// `LXMessage.send` over an active Link.
@@ -1559,6 +1573,28 @@ impl Drop for DeliveryLinks {
                         runtime.spawn(async move { handle.close().await });
                     }
                 }
+            }
+        }
+    }
+}
+
+/// Opens Links as `RNS.Link` does, through the runtime when one is set.
+struct Connector {
+    transport_tx: mpsc::Sender<TransportMessage>,
+    runtime: Option<ReticulumHandle>,
+    identity: Identity,
+}
+
+impl Connector {
+    async fn connect(
+        self,
+        dest: [u8; 16],
+        options: LinkConnectOptions,
+    ) -> Result<LinkSession, LinkConnectError> {
+        match self.runtime {
+            Some(runtime) => runtime.connect_link(dest, self.identity, options).await,
+            None => {
+                connect_link_on_transport(&self.transport_tx, dest, self.identity, options).await
             }
         }
     }

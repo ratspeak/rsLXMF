@@ -24,8 +24,8 @@
       "tier": "candidate-stable",
       "compatibility": "reviewed-snapshot",
       "snapshot": "api/snapshots/lxmf-core.txt",
-      "itemCount": 2421,
-      "sha256": "a9125bc27ed634ecd8ebf2a33e379666bae2786ed84c8a13432555fc7df5dff7"
+      "itemCount": 2423,
+      "sha256": "4d4afeab8237b4c15ac4b1e548f58c14ef38e48a8522504d305de04ad1e35e5e"
     },
     {
       "name": "lxmf-tools",

@@ -45,7 +45,9 @@ use rns_runtime::link_session::{
     LinkSession, LinkSessionError, LinkSessionResponse, RequestOptions,
 };
 #[cfg(feature = "runtime")]
-use rns_runtime::reticulum::{LinkConnectError, LinkConnectOptions, connect_link_on_transport};
+use rns_runtime::reticulum::{
+    LinkConnectError, LinkConnectOptions, ReticulumHandle, connect_link_on_transport,
+};
 #[cfg(feature = "runtime")]
 use rns_transport::await_path::{AwaitPathError, await_path};
 #[cfg(feature = "runtime")]
@@ -223,6 +225,7 @@ pub struct PropagationClient {
     transport_tx: mpsc::Sender<TransportMessage>,
     identity: Identity,
     outbound_propagation_node: Option<[u8; 16]>,
+    runtime: Option<ReticulumHandle>,
     slot: PropagationLinkSlot,
     link: Option<Arc<NodeLink>>,
     operation: Option<Operation>,
@@ -275,6 +278,7 @@ impl PropagationClient {
             transport_tx,
             identity,
             outbound_propagation_node: None,
+            runtime: None,
             slot: PropagationLinkSlot::new(),
             link: None,
             operation: None,
@@ -307,6 +311,12 @@ impl PropagationClient {
             max_messages: MAX_DOWNLOAD_ITEMS,
             retain_synced_on_node: false,
         }
+    }
+
+    /// Open the node's Link through `runtime`, whose path table and first-hop
+    /// timeout set the establishment timeout, as a shared-instance client needs.
+    pub fn set_runtime(&mut self, runtime: ReticulumHandle) {
+        self.runtime = Some(runtime);
     }
 
     /// The slot holding the node's Link, to share with propagated deposits.
@@ -629,10 +639,14 @@ impl PropagationClient {
         let (stage_tx, stage) = watch::channel(PropagationClientState::PathRequested);
         let transport_tx = self.transport_tx.clone();
         let identity = self.identity.clone();
+        let runtime = self.runtime.clone();
         let slot = self.slot.clone();
         let task = tokio::spawn(async move {
             let opened = slot
-                .open(node, open_link(transport_tx, identity, node, stage_tx))
+                .open(
+                    node,
+                    open_link(transport_tx, runtime, identity, node, stage_tx),
+                )
                 .await;
             let _ = result_tx.send(OperationResult::Opened(opened));
         });
@@ -1225,6 +1239,7 @@ impl Drop for PropagationClient {
 #[cfg(feature = "runtime")]
 async fn open_link(
     transport_tx: mpsc::Sender<TransportMessage>,
+    runtime: Option<ReticulumHandle>,
     identity: Identity,
     node: [u8; 16],
     stage: watch::Sender<PropagationClientState>,
@@ -1250,17 +1265,19 @@ async fn open_link(
         client_label: DOWNLOAD_LINK_LABEL.to_string(),
         ..LinkConnectOptions::default()
     };
-    connect_link_on_transport(&transport_tx, node, identity, options)
-        .await
-        .map_err(|error| {
-            tracing::debug!(node = %hex_encode(&node), %error, "propagation node link failed");
-            match error {
-                LinkConnectError::Path(AwaitPathError::Timeout)
-                | LinkConnectError::Resolve(DestinationResolveError::Timeout)
-                | LinkConnectError::IdentityUnavailable(_) => PropagationClientState::NoPath,
-                _ => PropagationClientState::LinkFailed,
-            }
-        })
+    let connected = match runtime {
+        Some(runtime) => runtime.connect_link(node, identity, options).await,
+        None => connect_link_on_transport(&transport_tx, node, identity, options).await,
+    };
+    connected.map_err(|error| {
+        tracing::debug!(node = %hex_encode(&node), %error, "propagation node link failed");
+        match error {
+            LinkConnectError::Path(AwaitPathError::Timeout)
+            | LinkConnectError::Resolve(DestinationResolveError::Timeout)
+            | LinkConnectError::IdentityUnavailable(_) => PropagationClientState::NoPath,
+            _ => PropagationClientState::LinkFailed,
+        }
+    })
 }
 
 /// `max(PR_PATH_TIMEOUT, LXMRouter.path_request_wait())`, whose medium part is

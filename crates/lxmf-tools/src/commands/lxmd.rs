@@ -5844,6 +5844,9 @@ impl LxmdRunner {
             return;
         }
         let mut links = DeliveryLinks::new(self.transport_tx.clone(), self.identity.clone());
+        if let Some(runtime) = &self.control_plane {
+            links.set_runtime(runtime.clone());
+        }
         if let Some(client) = &self.propagation_client {
             links.set_propagation_link_slot(client.link_slot());
         }
@@ -6507,6 +6510,9 @@ pub(crate) async fn main() {
         }
     };
     runner.control_plane = Some(rns_handle.clone());
+    if let Some(client) = runner.propagation_client.as_mut() {
+        client.set_runtime(rns_handle.clone());
+    }
     if let Err(error) = runner.install_announce_subscriptions(&rns_handle).await {
         if shutdown.is_triggered() {
             tracing::info!("Startup announce cancelled by shutdown");

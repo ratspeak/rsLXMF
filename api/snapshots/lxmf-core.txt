@@ -398,6 +398,7 @@ pub fn lxmf_core::delivery_links::DeliveryLinks::set_inbound_resource_completion
 pub fn lxmf_core::delivery_links::DeliveryLinks::set_inbound_resource_concluded_handler<F>(&mut self, F) where F: core::ops::function::Fn([u8; 16], [u8; 32]) + core::marker::Send + core::marker::Sync + 'static
 pub fn lxmf_core::delivery_links::DeliveryLinks::set_inbound_resource_limit_bytes(&mut self, usize)
 pub fn lxmf_core::delivery_links::DeliveryLinks::set_propagation_link_slot(&mut self, lxmf_core::propagation_link::PropagationLinkSlot)
+pub fn lxmf_core::delivery_links::DeliveryLinks::set_runtime(&mut self, rns_runtime::reticulum::ReticulumHandle)
 pub fn lxmf_core::delivery_links::DeliveryLinks::start_direct(&mut self, lxmf_core::message::LxMessage) -> core::result::Result<lxmf_core::delivery_links::DeliveryStartReport, lxmf_core::delivery_links::DeliveryStartFailure>
 pub fn lxmf_core::delivery_links::DeliveryLinks::start_propagated(&mut self, lxmf_core::message::LxMessage, [u8; 16], alloc::vec::Vec<u8>) -> core::result::Result<lxmf_core::delivery_links::DeliveryStartReport, lxmf_core::delivery_links::DeliveryStartFailure>
 pub fn lxmf_core::delivery_links::DeliveryLinks::stats(&self) -> lxmf_core::delivery_links::DeliveryLinksStats
@@ -1599,6 +1600,7 @@ pub fn lxmf_core::propagation_client::PropagationClient::set_delivery_limit(&mut
 pub fn lxmf_core::propagation_client::PropagationClient::set_link_slot(&mut self, lxmf_core::propagation_link::PropagationLinkSlot)
 pub fn lxmf_core::propagation_client::PropagationClient::set_propagation_node(&mut self, [u8; 16])
 pub fn lxmf_core::propagation_client::PropagationClient::set_retain_synced_on_node(&mut self, bool)
+pub fn lxmf_core::propagation_client::PropagationClient::set_runtime(&mut self, rns_runtime::reticulum::ReticulumHandle)
 pub fn lxmf_core::propagation_client::PropagationClient::set_suppression_ledger(&mut self, lxmf_core::admission::SuppressionLedger, lxmf_core::admission::AdmissionEpochs)
 pub fn lxmf_core::propagation_client::PropagationClient::start_download(&mut self) -> bool
 pub fn lxmf_core::propagation_client::PropagationClient::start_download_with_limit(&mut self, core::option::Option<usize>) -> bool
