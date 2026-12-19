@@ -1576,6 +1576,17 @@ impl Drop for DeliveryLinks {
                 }
             }
         }
+        // A Link established but not yet taken up has its own actor; close it.
+        while let Ok(internal) = self.internal_rx.try_recv() {
+            if let Internal::DirectOpened {
+                result: Ok(session),
+                ..
+            } = internal
+                && tokio::runtime::Handle::try_current().is_ok()
+            {
+                close_session(session);
+            }
+        }
     }
 }
 

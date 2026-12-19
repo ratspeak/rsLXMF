@@ -274,6 +274,30 @@ async fn an_unproved_packet_tears_the_link_down_and_goes_back_to_outbound() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn dropped_links_close_a_link_established_but_not_yet_taken_up() {
+    let net = Net::start().await;
+    let (sender, peer) = (Identity::new(), Identity::new());
+    let mut recipient = net
+        .peer(
+            &peer,
+            "lxmf.delivery",
+            recipient_options(ProofStrategy::ProveAll),
+        )
+        .await;
+    let dest = recipient.handle.destination_hash();
+    let mut links = net.links(&sender);
+    links
+        .start_direct(message(&sender, dest, "never sent"))
+        .unwrap();
+    // Never ticked: the opened Link waits in the queue when the owner drops.
+    let link_id = next(&mut recipient.events.links_established).await;
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    drop(links);
+    assert_eq!(next(&mut recipient.events.links_closed).await, link_id);
+    net.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_link_never_established_fails_its_messages_unactivated() {
     let net = Net::start().await;
     let (sender, peer) = (Identity::new(), Identity::new());
