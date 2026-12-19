@@ -112,6 +112,8 @@ pub enum DeliveryResult {
         msg_hash: [u8; 32],
         dest_hash: [u8; 16],
         message: LxMessage,
+        failure: DeliveryFailure,
+        /// The failure's detail, for logs.
         reason: String,
         /// Whether the Link carrying the message had become active.
         link_activated: bool,
@@ -126,6 +128,25 @@ impl DeliveryResult {
             | Self::Failed { msg_hash, .. } => *msg_hash,
         }
     }
+}
+
+/// What ended a delivery that goes back to OUTBOUND.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DeliveryFailure {
+    /// The Link closed before it became active.
+    LinkNotEstablished,
+    /// The Link closed or could not send.
+    LinkClosed,
+    /// A packet's receipt timed out (`__link_packet_timed_out`).
+    ProofTimedOut,
+    /// A Resource failed below LXMF.
+    ResourceFailed,
+    /// The propagation node rejected a deposit Resource, which Python retries.
+    ResourceRejected,
+    /// The Link already queues as many Resources as it takes.
+    QueueFull,
+    /// The message could not be packed.
+    PackFailed,
 }
 
 /// How a delivery was attached to a Link.
@@ -420,6 +441,7 @@ enum Outcome {
     /// Back to OUTBOUND; `teardown` closes the Link, as Python does.
     Failed {
         reason: String,
+        failure: DeliveryFailure,
         teardown: bool,
     },
     Cancelled,
@@ -853,6 +875,7 @@ impl DeliveryLinks {
                         id,
                         outcome: Outcome::Failed {
                             reason: format!("failed to pack LXMF payload: {error}"),
+                            failure: DeliveryFailure::PackFailed,
                             teardown: false,
                         },
                     });
@@ -999,6 +1022,7 @@ impl DeliveryLinks {
                                 None,
                                 Outcome::Failed {
                                     reason: reason.clone(),
+                                    failure: DeliveryFailure::LinkNotEstablished,
                                     teardown: false,
                                 },
                                 false,
@@ -1124,6 +1148,7 @@ impl DeliveryLinks {
                         None,
                         Outcome::Failed {
                             reason: reason.clone(),
+                            failure: DeliveryFailure::LinkNotEstablished,
                             teardown: false,
                         },
                         false,
@@ -1296,7 +1321,9 @@ impl DeliveryLinks {
                     reason,
                 }
             }
-            Outcome::Failed { reason, .. } => {
+            Outcome::Failed {
+                reason, failure, ..
+            } => {
                 delivery.message.state = MessageState::Outbound;
                 if route == Route::Propagation
                     && delivery.message.representation == DeliveryRepresentation::Packet
@@ -1313,6 +1340,7 @@ impl DeliveryLinks {
                     msg_hash: msg,
                     dest_hash,
                     message: delivery.message,
+                    failure,
                     reason,
                     link_activated,
                 }
@@ -1649,6 +1677,7 @@ async fn send_message(
                 // `__link_packet_timed_out`
                 PacketDeliveryOutcome::TimedOut | PacketDeliveryOutcome::Culled => Outcome::Failed {
                     reason: "link packet receipt timed out".into(),
+                    failure: DeliveryFailure::ProofTimedOut,
                     teardown: true,
                 },
             },
@@ -1660,6 +1689,7 @@ async fn send_message(
             Err(LinkHandleError::Resource(LinkSessionResourceError::QueueFull)) => {
                 return Outcome::Failed {
                     reason: "resource queue is full".into(),
+                    failure: DeliveryFailure::QueueFull,
                     teardown: false,
                 };
             }
@@ -1699,6 +1729,17 @@ async fn send_message(
                 }
                 Err(error) => Outcome::Failed {
                     reason: error.to_string(),
+                    failure: match &error {
+                        LinkSessionResourceError::Rejected => DeliveryFailure::ResourceRejected,
+                        LinkSessionResourceError::SessionClosed
+                        | LinkSessionResourceError::LinkNotActive => DeliveryFailure::LinkClosed,
+                        LinkSessionResourceError::Failed(reason)
+                            if reason.starts_with("link closed") =>
+                        {
+                            DeliveryFailure::LinkClosed
+                        }
+                        _ => DeliveryFailure::ResourceFailed,
+                    },
                     teardown: true,
                 },
             },
@@ -1710,6 +1751,7 @@ async fn send_message(
 fn send_failed(error: LinkHandleError) -> Outcome {
     Outcome::Failed {
         reason: error.to_string(),
+        failure: DeliveryFailure::LinkClosed,
         teardown: true,
     }
 }

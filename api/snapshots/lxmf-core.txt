@@ -303,6 +303,14 @@ pub const lxmf_core::constants::TICKET_RENEW: u64
 pub const lxmf_core::constants::TIMESTAMP_SIZE: usize
 pub const lxmf_core::constants::UNPEER_REQUEST_PATH: &str
 pub mod lxmf_core::delivery_links
+pub enum lxmf_core::delivery_links::DeliveryFailure
+pub lxmf_core::delivery_links::DeliveryFailure::LinkClosed
+pub lxmf_core::delivery_links::DeliveryFailure::LinkNotEstablished
+pub lxmf_core::delivery_links::DeliveryFailure::PackFailed
+pub lxmf_core::delivery_links::DeliveryFailure::ProofTimedOut
+pub lxmf_core::delivery_links::DeliveryFailure::QueueFull
+pub lxmf_core::delivery_links::DeliveryFailure::ResourceFailed
+pub lxmf_core::delivery_links::DeliveryFailure::ResourceRejected
 pub enum lxmf_core::delivery_links::DeliveryLinkState
 pub lxmf_core::delivery_links::DeliveryLinkState::Active
 pub lxmf_core::delivery_links::DeliveryLinkState::Closed
@@ -313,6 +321,7 @@ pub lxmf_core::delivery_links::DeliveryResult::Complete::link_id: [u8; 16]
 pub lxmf_core::delivery_links::DeliveryResult::Complete::msg_hash: [u8; 32]
 pub lxmf_core::delivery_links::DeliveryResult::Failed
 pub lxmf_core::delivery_links::DeliveryResult::Failed::dest_hash: [u8; 16]
+pub lxmf_core::delivery_links::DeliveryResult::Failed::failure: lxmf_core::delivery_links::DeliveryFailure
 pub lxmf_core::delivery_links::DeliveryResult::Failed::link_activated: bool
 pub lxmf_core::delivery_links::DeliveryResult::Failed::link_id: core::option::Option<[u8; 16]>
 pub lxmf_core::delivery_links::DeliveryResult::Failed::message: lxmf_core::message::LxMessage

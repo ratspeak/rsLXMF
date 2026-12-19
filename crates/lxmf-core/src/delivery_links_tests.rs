@@ -260,14 +260,14 @@ async fn an_unproved_packet_tears_the_link_down_and_goes_back_to_outbound() {
     let DeliveryResult::Failed {
         message,
         link_activated,
-        reason,
+        failure,
         ..
     } = &ended[0]
     else {
         panic!("{ended:?}");
     };
     assert!(*link_activated);
-    assert_eq!(reason, "link packet receipt timed out");
+    assert_eq!(*failure, DeliveryFailure::ProofTimedOut);
     assert_eq!(message.state, MessageState::Outbound);
     assert_eq!(links.link_state(&dest), DirectReusableLinkState::None);
     net.stop().await;
@@ -299,6 +299,7 @@ async fn a_link_never_established_fails_its_messages_unactivated() {
         DeliveryResult::Failed {
             link_activated: false,
             link_id: None,
+            failure: DeliveryFailure::LinkNotEstablished,
             ..
         }
     )));
