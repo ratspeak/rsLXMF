@@ -8,10 +8,12 @@ rust-version.workspace = true
 license-file.workspace = true
 
 [features]
-default = ["sqlite-store"]
+default = ["sqlite-store", "runtime"]
 # SQLite router state at lxmf/state.db, as LXMF 1.3.0 keeps it. Without it the
 # router keeps that state in memory only.
-sqlite-store = ["dep:rusqlite", "rns-transport/sqlite-store"]
+sqlite-store = ["dep:rusqlite", "rns-transport/sqlite-store", "rns-runtime?/sqlite-store"]
+# Link owners on rsReticulum's runtime Link (`propagation_sync`).
+runtime = ["dep:rns-runtime"]
 
 [dependencies]
 base64 = { workspace = true }
@@ -21,6 +23,7 @@ rns-identity = { workspace = true }
 rns-link = { workspace = true }
 rns-protocol = { workspace = true }
 rns-transport = { workspace = true }
+rns-runtime = { workspace = true, optional = true }
 thiserror = { workspace = true }
 tokio = { workspace = true }
 bytes = { workspace = true }

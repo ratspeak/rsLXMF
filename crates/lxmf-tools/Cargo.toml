@@ -10,7 +10,7 @@ autobins = false
 
 [dependencies]
 lxmf-core = { workspace = true }
-rns-runtime = { workspace = true, features = ["serial"] }
+rns-runtime = { workspace = true, features = ["serial", "sqlite-store"] }
 rns-identity = { workspace = true }
 rns-transport = { workspace = true }
 rns-wire = { workspace = true }
