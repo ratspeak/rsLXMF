@@ -757,8 +757,9 @@ impl DeliveryLinks {
             _ => LxmfDeliveryEventKind::DirectLinkReused,
         };
         if let Some(delivery) = self.deliveries.get_mut(&msg_hash) {
-            if let Some((_, route)) = &link {
+            if let Some((link, route)) = &link {
                 delivery.route = *route;
+                delivery.link_id = Some(link.link_id());
             }
             delivery.message.progress = delivery.message.progress.max(match kind {
                 DeliveryStartKind::NewLink => 0.03,
