@@ -302,6 +302,160 @@ pub const lxmf_core::constants::TICKET_LENGTH: usize
 pub const lxmf_core::constants::TICKET_RENEW: u64
 pub const lxmf_core::constants::TIMESTAMP_SIZE: usize
 pub const lxmf_core::constants::UNPEER_REQUEST_PATH: &str
+pub mod lxmf_core::delivery_links
+pub enum lxmf_core::delivery_links::DeliveryLinkState
+pub lxmf_core::delivery_links::DeliveryLinkState::Active
+pub lxmf_core::delivery_links::DeliveryLinkState::Closed
+pub lxmf_core::delivery_links::DeliveryLinkState::Pending
+pub enum lxmf_core::delivery_links::DeliveryResult
+pub lxmf_core::delivery_links::DeliveryResult::Complete
+pub lxmf_core::delivery_links::DeliveryResult::Complete::link_id: [u8; 16]
+pub lxmf_core::delivery_links::DeliveryResult::Complete::msg_hash: [u8; 32]
+pub lxmf_core::delivery_links::DeliveryResult::Failed
+pub lxmf_core::delivery_links::DeliveryResult::Failed::dest_hash: [u8; 16]
+pub lxmf_core::delivery_links::DeliveryResult::Failed::link_activated: bool
+pub lxmf_core::delivery_links::DeliveryResult::Failed::link_id: core::option::Option<[u8; 16]>
+pub lxmf_core::delivery_links::DeliveryResult::Failed::message: lxmf_core::message::LxMessage
+pub lxmf_core::delivery_links::DeliveryResult::Failed::msg_hash: [u8; 32]
+pub lxmf_core::delivery_links::DeliveryResult::Failed::reason: alloc::string::String
+pub lxmf_core::delivery_links::DeliveryResult::Rejected
+pub lxmf_core::delivery_links::DeliveryResult::Rejected::dest_hash: [u8; 16]
+pub lxmf_core::delivery_links::DeliveryResult::Rejected::link_id: core::option::Option<[u8; 16]>
+pub lxmf_core::delivery_links::DeliveryResult::Rejected::message: lxmf_core::message::LxMessage
+pub lxmf_core::delivery_links::DeliveryResult::Rejected::msg_hash: [u8; 32]
+pub lxmf_core::delivery_links::DeliveryResult::Rejected::reason: alloc::string::String
+impl lxmf_core::delivery_links::DeliveryResult
+pub fn lxmf_core::delivery_links::DeliveryResult::msg_hash(&self) -> [u8; 32]
+pub enum lxmf_core::delivery_links::DeliveryStartError
+pub lxmf_core::delivery_links::DeliveryStartError::NoRuntime
+pub lxmf_core::delivery_links::DeliveryStartError::PackFailed
+impl core::error::Error for lxmf_core::delivery_links::DeliveryStartError
+impl core::fmt::Display for lxmf_core::delivery_links::DeliveryStartError
+pub fn lxmf_core::delivery_links::DeliveryStartError::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+pub enum lxmf_core::delivery_links::DeliveryStartKind
+pub lxmf_core::delivery_links::DeliveryStartKind::Backchannel
+pub lxmf_core::delivery_links::DeliveryStartKind::InFlight
+pub lxmf_core::delivery_links::DeliveryStartKind::NewLink
+pub lxmf_core::delivery_links::DeliveryStartKind::QueuedOnLink
+pub lxmf_core::delivery_links::DeliveryStartKind::ReusedLink
+pub enum lxmf_core::delivery_links::DeliveryState
+pub lxmf_core::delivery_links::DeliveryState::AwaitingProof
+pub lxmf_core::delivery_links::DeliveryState::Complete
+pub lxmf_core::delivery_links::DeliveryState::Establishing
+pub lxmf_core::delivery_links::DeliveryState::Failed
+pub lxmf_core::delivery_links::DeliveryState::Rejected
+pub lxmf_core::delivery_links::DeliveryState::Sending
+pub lxmf_core::delivery_links::DeliveryState::Transferring
+pub enum lxmf_core::delivery_links::LxmfDeliveryEventKind
+pub lxmf_core::delivery_links::LxmfDeliveryEventKind::AwaitingProof
+pub lxmf_core::delivery_links::LxmfDeliveryEventKind::BackchannelLinkReused
+pub lxmf_core::delivery_links::LxmfDeliveryEventKind::Delivered
+pub lxmf_core::delivery_links::LxmfDeliveryEventKind::DirectLinkPending
+pub lxmf_core::delivery_links::LxmfDeliveryEventKind::DirectLinkReused
+pub lxmf_core::delivery_links::LxmfDeliveryEventKind::Failed
+pub lxmf_core::delivery_links::LxmfDeliveryEventKind::LinkEstablished
+pub lxmf_core::delivery_links::LxmfDeliveryEventKind::LinkEstablishing
+pub lxmf_core::delivery_links::LxmfDeliveryEventKind::Rejected
+pub lxmf_core::delivery_links::LxmfDeliveryEventKind::TransferProgress
+pub lxmf_core::delivery_links::LxmfDeliveryEventKind::TransferStarted
+pub enum lxmf_core::delivery_links::LxmfDeliveryEventMethod
+pub lxmf_core::delivery_links::LxmfDeliveryEventMethod::Direct
+pub lxmf_core::delivery_links::LxmfDeliveryEventMethod::PropagationDeposit
+pub struct lxmf_core::delivery_links::BackchannelLinkSnapshot
+pub lxmf_core::delivery_links::BackchannelLinkSnapshot::dest_hash: [u8; 16]
+pub lxmf_core::delivery_links::BackchannelLinkSnapshot::in_flight_deliveries: usize
+pub lxmf_core::delivery_links::BackchannelLinkSnapshot::link_id: [u8; 16]
+pub struct lxmf_core::delivery_links::DeliveryLinks
+impl lxmf_core::delivery_links::DeliveryLinks
+pub fn lxmf_core::delivery_links::DeliveryLinks::backchannel_closed(&mut self, [u8; 16])
+pub fn lxmf_core::delivery_links::DeliveryLinks::backchannel_link_snapshot(&self, &[u8; 16]) -> core::option::Option<lxmf_core::delivery_links::BackchannelLinkSnapshot>
+pub fn lxmf_core::delivery_links::DeliveryLinks::cancel(&mut self, &[u8; 32]) -> bool
+pub fn lxmf_core::delivery_links::DeliveryLinks::delivery_link_available(&self, &[u8; 16]) -> bool
+pub fn lxmf_core::delivery_links::DeliveryLinks::direct_link_snapshot(&self, &[u8; 16]) -> core::option::Option<lxmf_core::delivery_links::DirectLinkSnapshot>
+pub fn lxmf_core::delivery_links::DeliveryLinks::disable_pending_direct_compression(&mut self, [u8; 16])
+pub fn lxmf_core::delivery_links::DeliveryLinks::link_state(&self, &[u8; 16]) -> lxmf_core::router::DirectReusableLinkState
+pub fn lxmf_core::delivery_links::DeliveryLinks::message_delivery_snapshot(&self, &[u8; 32]) -> core::option::Option<lxmf_core::delivery_links::MessageDeliverySnapshot>
+pub fn lxmf_core::delivery_links::DeliveryLinks::new(tokio::sync::mpsc::bounded::Sender<rns_transport::messages::TransportMessage>, rns_identity::identity::Identity) -> Self
+pub fn lxmf_core::delivery_links::DeliveryLinks::owns(&self, &[u8; 32]) -> bool
+pub fn lxmf_core::delivery_links::DeliveryLinks::pending_count(&self) -> usize
+pub fn lxmf_core::delivery_links::DeliveryLinks::poll_ready(&mut self, &mut core::task::wake::Context<'_>) -> core::task::poll::Poll<()>
+pub fn lxmf_core::delivery_links::DeliveryLinks::propagation_link_slot(&self) -> lxmf_core::propagation_link::PropagationLinkSlot
+pub fn lxmf_core::delivery_links::DeliveryLinks::propagation_link_state(&self, &[u8; 16]) -> lxmf_core::router::DirectReusableLinkState
+pub fn lxmf_core::delivery_links::DeliveryLinks::register_backchannel(&mut self, [u8; 16], rns_runtime::link_handle::LinkHandle)
+pub fn lxmf_core::delivery_links::DeliveryLinks::remove_backchannel(&mut self, &[u8; 16]) -> core::option::Option<rns_runtime::link_handle::LinkHandle>
+pub fn lxmf_core::delivery_links::DeliveryLinks::set_inbound_packet_sender(&mut self, tokio::sync::mpsc::unbounded::UnboundedSender<(alloc::vec::Vec<u8>, [u8; 16])>)
+pub fn lxmf_core::delivery_links::DeliveryLinks::set_inbound_resource_accept_handler<F>(&mut self, F) where F: core::ops::function::Fn(&lxmf_core::delivery_links::InboundResourceOffer) -> bool + core::marker::Send + core::marker::Sync + 'static
+pub fn lxmf_core::delivery_links::DeliveryLinks::set_inbound_resource_completion_handler<F>(&mut self, F) where F: core::ops::function::Fn([u8; 16], [u8; 32], alloc::vec::Vec<u8>) + core::marker::Send + core::marker::Sync + 'static
+pub fn lxmf_core::delivery_links::DeliveryLinks::set_inbound_resource_concluded_handler<F>(&mut self, F) where F: core::ops::function::Fn([u8; 16], [u8; 32]) + core::marker::Send + core::marker::Sync + 'static
+pub fn lxmf_core::delivery_links::DeliveryLinks::set_inbound_resource_limit_bytes(&mut self, usize)
+pub fn lxmf_core::delivery_links::DeliveryLinks::set_propagation_link_slot(&mut self, lxmf_core::propagation_link::PropagationLinkSlot)
+pub fn lxmf_core::delivery_links::DeliveryLinks::start_direct(&mut self, lxmf_core::message::LxMessage) -> core::result::Result<lxmf_core::delivery_links::DeliveryStartReport, lxmf_core::delivery_links::DeliveryStartFailure>
+pub fn lxmf_core::delivery_links::DeliveryLinks::start_propagated(&mut self, lxmf_core::message::LxMessage, [u8; 16], alloc::vec::Vec<u8>) -> core::result::Result<lxmf_core::delivery_links::DeliveryStartReport, lxmf_core::delivery_links::DeliveryStartFailure>
+pub fn lxmf_core::delivery_links::DeliveryLinks::stats(&self) -> lxmf_core::delivery_links::DeliveryLinksStats
+pub fn lxmf_core::delivery_links::DeliveryLinks::take_delivery_events(&mut self) -> alloc::vec::Vec<lxmf_core::delivery_links::LxmfDeliveryEvent>
+pub fn lxmf_core::delivery_links::DeliveryLinks::tick(&mut self) -> alloc::vec::Vec<lxmf_core::delivery_links::DeliveryResult>
+impl core::ops::drop::Drop for lxmf_core::delivery_links::DeliveryLinks
+pub fn lxmf_core::delivery_links::DeliveryLinks::drop(&mut self)
+pub struct lxmf_core::delivery_links::DeliveryLinksStats
+pub lxmf_core::delivery_links::DeliveryLinksStats::backchannel_links: usize
+pub lxmf_core::delivery_links::DeliveryLinksStats::deliveries: usize
+pub lxmf_core::delivery_links::DeliveryLinksStats::direct_links: usize
+pub lxmf_core::delivery_links::DeliveryLinksStats::establishing_links: usize
+pub lxmf_core::delivery_links::DeliveryLinksStats::queued_deliveries: usize
+pub struct lxmf_core::delivery_links::DeliveryStartFailure
+pub lxmf_core::delivery_links::DeliveryStartFailure::error: lxmf_core::delivery_links::DeliveryStartError
+pub lxmf_core::delivery_links::DeliveryStartFailure::message: alloc::boxed::Box<lxmf_core::message::LxMessage>
+impl core::error::Error for lxmf_core::delivery_links::DeliveryStartFailure
+impl core::fmt::Display for lxmf_core::delivery_links::DeliveryStartFailure
+pub fn lxmf_core::delivery_links::DeliveryStartFailure::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+pub struct lxmf_core::delivery_links::DeliveryStartReport
+pub lxmf_core::delivery_links::DeliveryStartReport::dest_hash: [u8; 16]
+pub lxmf_core::delivery_links::DeliveryStartReport::in_flight_deliveries: usize
+pub lxmf_core::delivery_links::DeliveryStartReport::kind: lxmf_core::delivery_links::DeliveryStartKind
+pub lxmf_core::delivery_links::DeliveryStartReport::link_id: core::option::Option<[u8; 16]>
+pub lxmf_core::delivery_links::DeliveryStartReport::link_state: lxmf_core::delivery_links::DeliveryLinkState
+pub lxmf_core::delivery_links::DeliveryStartReport::queued_deliveries: usize
+pub struct lxmf_core::delivery_links::DirectLinkSnapshot
+pub lxmf_core::delivery_links::DirectLinkSnapshot::backchannel_identified: bool
+pub lxmf_core::delivery_links::DirectLinkSnapshot::dest_hash: [u8; 16]
+pub lxmf_core::delivery_links::DirectLinkSnapshot::in_flight_deliveries: usize
+pub lxmf_core::delivery_links::DirectLinkSnapshot::link_id: core::option::Option<[u8; 16]>
+pub lxmf_core::delivery_links::DirectLinkSnapshot::link_state: lxmf_core::delivery_links::DeliveryLinkState
+pub lxmf_core::delivery_links::DirectLinkSnapshot::queued_deliveries: usize
+impl lxmf_core::delivery_links::DirectLinkSnapshot
+pub fn lxmf_core::delivery_links::DirectLinkSnapshot::link_active(&self) -> bool
+pub struct lxmf_core::delivery_links::InboundResourceOffer
+pub lxmf_core::delivery_links::InboundResourceOffer::data_size: usize
+pub lxmf_core::delivery_links::InboundResourceOffer::link_id: [u8; 16]
+pub lxmf_core::delivery_links::InboundResourceOffer::resource_id: [u8; 32]
+pub lxmf_core::delivery_links::InboundResourceOffer::total_segments: usize
+pub lxmf_core::delivery_links::InboundResourceOffer::transfer_size: usize
+pub struct lxmf_core::delivery_links::LxmfDeliveryEvent
+pub lxmf_core::delivery_links::LxmfDeliveryEvent::attempts: u32
+pub lxmf_core::delivery_links::LxmfDeliveryEvent::delivery_state: lxmf_core::delivery_links::DeliveryState
+pub lxmf_core::delivery_links::LxmfDeliveryEvent::dest_hash: [u8; 16]
+pub lxmf_core::delivery_links::LxmfDeliveryEvent::in_flight_deliveries: usize
+pub lxmf_core::delivery_links::LxmfDeliveryEvent::kind: lxmf_core::delivery_links::LxmfDeliveryEventKind
+pub lxmf_core::delivery_links::LxmfDeliveryEvent::link_id: core::option::Option<[u8; 16]>
+pub lxmf_core::delivery_links::LxmfDeliveryEvent::link_state: lxmf_core::delivery_links::DeliveryLinkState
+pub lxmf_core::delivery_links::LxmfDeliveryEvent::method: lxmf_core::delivery_links::LxmfDeliveryEventMethod
+pub lxmf_core::delivery_links::LxmfDeliveryEvent::msg_hash: [u8; 32]
+pub lxmf_core::delivery_links::LxmfDeliveryEvent::progress: core::option::Option<f64>
+pub lxmf_core::delivery_links::LxmfDeliveryEvent::queued_deliveries: usize
+pub lxmf_core::delivery_links::LxmfDeliveryEvent::reason: core::option::Option<alloc::string::String>
+pub lxmf_core::delivery_links::LxmfDeliveryEvent::representation: lxmf_core::constants::DeliveryRepresentation
+pub struct lxmf_core::delivery_links::MessageDeliverySnapshot
+pub lxmf_core::delivery_links::MessageDeliverySnapshot::delivery_state: lxmf_core::delivery_links::DeliveryState
+pub lxmf_core::delivery_links::MessageDeliverySnapshot::dest_hash: [u8; 16]
+pub lxmf_core::delivery_links::MessageDeliverySnapshot::link_id: core::option::Option<[u8; 16]>
+pub lxmf_core::delivery_links::MessageDeliverySnapshot::link_state: lxmf_core::delivery_links::DeliveryLinkState
+pub lxmf_core::delivery_links::MessageDeliverySnapshot::method: lxmf_core::delivery_links::LxmfDeliveryEventMethod
+pub lxmf_core::delivery_links::MessageDeliverySnapshot::progress: f64
+pub lxmf_core::delivery_links::MessageDeliverySnapshot::queued: bool
+pub lxmf_core::delivery_links::MessageDeliverySnapshot::representation: lxmf_core::constants::DeliveryRepresentation
+pub lxmf_core::delivery_links::MessageDeliverySnapshot::started_at: std::time::Instant
+pub const lxmf_core::delivery_links::LINK_PACKET_MAX_CONTENT: usize
+pub const lxmf_core::delivery_links::LINK_PACKET_MAX_PACKED: usize
 pub mod lxmf_core::delivery_ratchet
 pub enum lxmf_core::delivery_ratchet::DeliveryAnnounceKind<'a>
 pub lxmf_core::delivery_ratchet::DeliveryAnnounceKind::Broadcast
@@ -498,268 +652,6 @@ pub fn lxmf_core::inbound_resource::InboundResourceTracker::inbound_resource_exa
 pub fn lxmf_core::inbound_resource::InboundResourceTracker::inbound_resources(&self) -> alloc::vec::Vec<lxmf_core::inbound_resource::InboundResourceHandle>
 pub fn lxmf_core::inbound_resource::InboundResourceTracker::new(tokio::sync::mpsc::bounded::Sender<lxmf_core::inbound_resource::InboundResourceCancelRequest>) -> Self
 pub fn lxmf_core::inbound_resource::InboundResourceTracker::set_cancel_sender(&mut self, tokio::sync::mpsc::bounded::Sender<lxmf_core::inbound_resource::InboundResourceCancelRequest>)
-pub mod lxmf_core::link_delivery
-pub enum lxmf_core::link_delivery::BackchannelResourceConclusion
-pub lxmf_core::link_delivery::BackchannelResourceConclusion::Failed
-pub lxmf_core::link_delivery::BackchannelResourceConclusion::Rejected
-pub enum lxmf_core::link_delivery::BackchannelSendError
-pub lxmf_core::link_delivery::BackchannelSendError::LinkNotActive
-pub lxmf_core::link_delivery::BackchannelSendError::LinkNotFound
-pub lxmf_core::link_delivery::BackchannelSendError::NoSessionKeys
-pub lxmf_core::link_delivery::BackchannelSendError::Other(alloc::string::String)
-pub lxmf_core::link_delivery::BackchannelSendError::ResourceStartFailed
-pub lxmf_core::link_delivery::BackchannelSendError::TransportUnavailable
-impl core::error::Error for lxmf_core::link_delivery::BackchannelSendError
-impl core::fmt::Display for lxmf_core::link_delivery::BackchannelSendError
-pub fn lxmf_core::link_delivery::BackchannelSendError::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
-pub enum lxmf_core::link_delivery::BackchannelSendReceipt
-pub lxmf_core::link_delivery::BackchannelSendReceipt::Packet
-pub lxmf_core::link_delivery::BackchannelSendReceipt::Packet::link_id: [u8; 16]
-pub lxmf_core::link_delivery::BackchannelSendReceipt::Packet::packet_hash: [u8; 32]
-pub lxmf_core::link_delivery::BackchannelSendReceipt::Resource
-pub lxmf_core::link_delivery::BackchannelSendReceipt::Resource::link_id: [u8; 16]
-pub lxmf_core::link_delivery::BackchannelSendReceipt::Resource::resource_hash: [u8; 32]
-pub enum lxmf_core::link_delivery::BackchannelStartError
-pub lxmf_core::link_delivery::BackchannelStartError::CommandClosed
-pub lxmf_core::link_delivery::BackchannelStartError::CommandFull
-pub lxmf_core::link_delivery::BackchannelStartError::NoBackchannel
-pub lxmf_core::link_delivery::BackchannelStartError::PackFailed
-pub lxmf_core::link_delivery::BackchannelStartError::SenderUnavailable
-impl core::error::Error for lxmf_core::link_delivery::BackchannelStartError
-impl core::fmt::Display for lxmf_core::link_delivery::BackchannelStartError
-pub fn lxmf_core::link_delivery::BackchannelStartError::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
-pub enum lxmf_core::link_delivery::DeliveryResult
-pub lxmf_core::link_delivery::DeliveryResult::Complete
-pub lxmf_core::link_delivery::DeliveryResult::Complete::link_id: [u8; 16]
-pub lxmf_core::link_delivery::DeliveryResult::Complete::msg_hash: core::option::Option<[u8; 32]>
-pub lxmf_core::link_delivery::DeliveryResult::Failed
-pub lxmf_core::link_delivery::DeliveryResult::Failed::dest_hash: [u8; 16]
-pub lxmf_core::link_delivery::DeliveryResult::Failed::link_activated: bool
-pub lxmf_core::link_delivery::DeliveryResult::Failed::link_id: [u8; 16]
-pub lxmf_core::link_delivery::DeliveryResult::Failed::message: lxmf_core::message::LxMessage
-pub lxmf_core::link_delivery::DeliveryResult::Failed::msg_hash: core::option::Option<[u8; 32]>
-pub lxmf_core::link_delivery::DeliveryResult::Failed::reason: alloc::string::String
-pub lxmf_core::link_delivery::DeliveryResult::Rejected
-pub lxmf_core::link_delivery::DeliveryResult::Rejected::dest_hash: [u8; 16]
-pub lxmf_core::link_delivery::DeliveryResult::Rejected::link_id: [u8; 16]
-pub lxmf_core::link_delivery::DeliveryResult::Rejected::message: lxmf_core::message::LxMessage
-pub lxmf_core::link_delivery::DeliveryResult::Rejected::msg_hash: core::option::Option<[u8; 32]>
-pub lxmf_core::link_delivery::DeliveryResult::Rejected::reason: alloc::string::String
-pub enum lxmf_core::link_delivery::DeliveryState
-pub lxmf_core::link_delivery::DeliveryState::AwaitingProof
-pub lxmf_core::link_delivery::DeliveryState::Complete
-pub lxmf_core::link_delivery::DeliveryState::Establishing
-pub lxmf_core::link_delivery::DeliveryState::Failed
-pub lxmf_core::link_delivery::DeliveryState::Identifying
-pub lxmf_core::link_delivery::DeliveryState::Idle
-pub lxmf_core::link_delivery::DeliveryState::Rejected
-pub lxmf_core::link_delivery::DeliveryState::Transferring
-pub enum lxmf_core::link_delivery::DirectLinkStartKind
-pub lxmf_core::link_delivery::DirectLinkStartKind::NewDirect
-pub lxmf_core::link_delivery::DirectLinkStartKind::QueuedOnDirect
-pub lxmf_core::link_delivery::DirectLinkStartKind::ReusedActiveDirect
-pub enum lxmf_core::link_delivery::LinkDeliveryStartError
-pub lxmf_core::link_delivery::LinkDeliveryStartError::InvalidTiming
-pub lxmf_core::link_delivery::LinkDeliveryStartError::StampFailure
-pub lxmf_core::link_delivery::LinkDeliveryStartError::TransportClosed
-pub lxmf_core::link_delivery::LinkDeliveryStartError::TransportFull
-impl core::error::Error for lxmf_core::link_delivery::LinkDeliveryStartError
-impl core::fmt::Display for lxmf_core::link_delivery::LinkDeliveryStartError
-pub fn lxmf_core::link_delivery::LinkDeliveryStartError::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
-pub enum lxmf_core::link_delivery::LxmfDeliveryEventKind
-pub lxmf_core::link_delivery::LxmfDeliveryEventKind::AwaitingProof
-pub lxmf_core::link_delivery::LxmfDeliveryEventKind::BackchannelLinkReused
-pub lxmf_core::link_delivery::LxmfDeliveryEventKind::Delivered
-pub lxmf_core::link_delivery::LxmfDeliveryEventKind::DirectLinkPending
-pub lxmf_core::link_delivery::LxmfDeliveryEventKind::DirectLinkReused
-pub lxmf_core::link_delivery::LxmfDeliveryEventKind::Failed
-pub lxmf_core::link_delivery::LxmfDeliveryEventKind::LinkEstablished
-pub lxmf_core::link_delivery::LxmfDeliveryEventKind::LinkEstablishing
-pub lxmf_core::link_delivery::LxmfDeliveryEventKind::Rejected
-pub lxmf_core::link_delivery::LxmfDeliveryEventKind::TransferProgress
-pub lxmf_core::link_delivery::LxmfDeliveryEventKind::TransferStarted
-pub enum lxmf_core::link_delivery::LxmfDeliveryEventMethod
-pub lxmf_core::link_delivery::LxmfDeliveryEventMethod::Direct
-pub lxmf_core::link_delivery::LxmfDeliveryEventMethod::PropagationDeposit
-pub struct lxmf_core::link_delivery::BackchannelLinkSnapshot
-pub lxmf_core::link_delivery::BackchannelLinkSnapshot::dest_hash: [u8; 16]
-pub lxmf_core::link_delivery::BackchannelLinkSnapshot::in_flight_deliveries: usize
-pub lxmf_core::link_delivery::BackchannelLinkSnapshot::link_id: [u8; 16]
-pub lxmf_core::link_delivery::BackchannelLinkSnapshot::queued_deliveries: usize
-pub struct lxmf_core::link_delivery::BackchannelResourceCancelRequest
-pub lxmf_core::link_delivery::BackchannelResourceCancelRequest::link_id: [u8; 16]
-pub lxmf_core::link_delivery::BackchannelResourceCancelRequest::resource_hash: [u8; 32]
-pub struct lxmf_core::link_delivery::BackchannelSendCommand
-pub lxmf_core::link_delivery::BackchannelSendCommand::auto_compress: bool
-pub lxmf_core::link_delivery::BackchannelSendCommand::link_id: [u8; 16]
-pub lxmf_core::link_delivery::BackchannelSendCommand::payload: alloc::vec::Vec<u8>
-pub lxmf_core::link_delivery::BackchannelSendCommand::result_tx: tokio::sync::oneshot::Sender<core::result::Result<lxmf_core::link_delivery::BackchannelSendReceipt, lxmf_core::link_delivery::BackchannelSendError>>
-pub struct lxmf_core::link_delivery::BackchannelStartFailure
-pub lxmf_core::link_delivery::BackchannelStartFailure::error: lxmf_core::link_delivery::BackchannelStartError
-pub lxmf_core::link_delivery::BackchannelStartFailure::message: alloc::boxed::Box<lxmf_core::message::LxMessage>
-impl core::error::Error for lxmf_core::link_delivery::BackchannelStartFailure
-impl core::fmt::Display for lxmf_core::link_delivery::BackchannelStartFailure
-pub fn lxmf_core::link_delivery::BackchannelStartFailure::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
-pub struct lxmf_core::link_delivery::BackchannelStartReport
-pub lxmf_core::link_delivery::BackchannelStartReport::dest_hash: [u8; 16]
-pub lxmf_core::link_delivery::BackchannelStartReport::in_flight_deliveries: usize
-pub lxmf_core::link_delivery::BackchannelStartReport::link_id: [u8; 16]
-pub lxmf_core::link_delivery::BackchannelStartReport::queued_deliveries: usize
-pub struct lxmf_core::link_delivery::DirectLinkSnapshot
-pub lxmf_core::link_delivery::DirectLinkSnapshot::delivery_state: lxmf_core::link_delivery::DeliveryState
-pub lxmf_core::link_delivery::DirectLinkSnapshot::dest_hash: [u8; 16]
-pub lxmf_core::link_delivery::DirectLinkSnapshot::idle_expired: bool
-pub lxmf_core::link_delivery::DirectLinkSnapshot::in_flight_deliveries: usize
-pub lxmf_core::link_delivery::DirectLinkSnapshot::link_activated: bool
-pub lxmf_core::link_delivery::DirectLinkSnapshot::link_id: [u8; 16]
-pub lxmf_core::link_delivery::DirectLinkSnapshot::link_state: rns_link::link::LinkState
-pub lxmf_core::link_delivery::DirectLinkSnapshot::queued_deliveries: usize
-impl lxmf_core::link_delivery::DirectLinkSnapshot
-pub fn lxmf_core::link_delivery::DirectLinkSnapshot::link_active(&self) -> bool
-pub fn lxmf_core::link_delivery::DirectLinkSnapshot::link_closed(&self) -> bool
-pub struct lxmf_core::link_delivery::DirectLinkStartReport
-pub lxmf_core::link_delivery::DirectLinkStartReport::delivery_state: lxmf_core::link_delivery::DeliveryState
-pub lxmf_core::link_delivery::DirectLinkStartReport::dest_hash: [u8; 16]
-pub lxmf_core::link_delivery::DirectLinkStartReport::in_flight_deliveries: usize
-pub lxmf_core::link_delivery::DirectLinkStartReport::kind: lxmf_core::link_delivery::DirectLinkStartKind
-pub lxmf_core::link_delivery::DirectLinkStartReport::link_id: [u8; 16]
-pub lxmf_core::link_delivery::DirectLinkStartReport::link_state: rns_link::link::LinkState
-pub lxmf_core::link_delivery::DirectLinkStartReport::queued_deliveries: usize
-pub struct lxmf_core::link_delivery::LinkDeliveryManager
-impl lxmf_core::link_delivery::LinkDeliveryManager
-pub fn lxmf_core::link_delivery::LinkDeliveryManager::abandon_backchannel_packet(&mut self, [u8; 16], [u8; 32]) -> bool
-pub fn lxmf_core::link_delivery::LinkDeliveryManager::backchannel_link_snapshot(&self, [u8; 16]) -> core::option::Option<lxmf_core::link_delivery::BackchannelLinkSnapshot>
-pub fn lxmf_core::link_delivery::LinkDeliveryManager::cancel_delivery_by_message_hash(&mut self, [u8; 32]) -> bool
-pub fn lxmf_core::link_delivery::LinkDeliveryManager::delivery_link_available(&self, &[u8; 16]) -> bool
-pub fn lxmf_core::link_delivery::LinkDeliveryManager::direct_link_snapshot(&self, [u8; 16]) -> core::option::Option<lxmf_core::link_delivery::DirectLinkSnapshot>
-pub fn lxmf_core::link_delivery::LinkDeliveryManager::disable_pending_direct_compression(&mut self, [u8; 16])
-pub fn lxmf_core::link_delivery::LinkDeliveryManager::drain_events(&mut self, &std::collections::hash::map::HashMap<alloc::string::String, [u8; 64]>)
-pub fn lxmf_core::link_delivery::LinkDeliveryManager::fail_backchannel_link(&mut self, [u8; 16], &str) -> alloc::vec::Vec<lxmf_core::link_delivery::DeliveryResult>
-pub fn lxmf_core::link_delivery::LinkDeliveryManager::fail_delivery_by_message_hash(&mut self, [u8; 32], &str) -> alloc::vec::Vec<lxmf_core::link_delivery::DeliveryResult>
-pub fn lxmf_core::link_delivery::LinkDeliveryManager::handle_backchannel_packet_proof(&mut self, [u8; 16], [u8; 32]) -> core::option::Option<lxmf_core::link_delivery::DeliveryResult>
-pub fn lxmf_core::link_delivery::LinkDeliveryManager::handle_backchannel_resource_conclusion(&mut self, [u8; 16], [u8; 32], lxmf_core::link_delivery::BackchannelResourceConclusion, impl core::convert::Into<alloc::string::String>) -> core::option::Option<lxmf_core::link_delivery::DeliveryResult>
-pub fn lxmf_core::link_delivery::LinkDeliveryManager::handle_backchannel_resource_proof(&mut self, [u8; 16], [u8; 32]) -> core::option::Option<lxmf_core::link_delivery::DeliveryResult>
-pub fn lxmf_core::link_delivery::LinkDeliveryManager::handle_hmu(&mut self, &[u8; 16], &[u8])
-pub fn lxmf_core::link_delivery::LinkDeliveryManager::handle_link_packet_proof(&mut self, &[u8; 16], &[u8]) -> bool
-pub fn lxmf_core::link_delivery::LinkDeliveryManager::handle_link_proof(&mut self, &[u8; 16], &[u8], &rns_crypto::ed25519::Ed25519PublicKey, &[u8; 32], rns_transport::messages::InterfaceId) -> bool
-pub fn lxmf_core::link_delivery::LinkDeliveryManager::handle_link_proof_with_owner(&mut self, &[u8; 16], &[u8], &rns_crypto::ed25519::Ed25519PublicKey, &[u8; 32], rns_transport::messages::InterfaceId, core::option::Option<rns_transport::interface_ownership::InterfaceOwnerId>) -> bool
-pub fn lxmf_core::link_delivery::LinkDeliveryManager::handle_request(&mut self, &[u8; 16], &[u8])
-pub fn lxmf_core::link_delivery::LinkDeliveryManager::handle_resource_proof(&mut self, &[u8; 16], &[u8]) -> bool
-pub fn lxmf_core::link_delivery::LinkDeliveryManager::handle_resource_reject(&mut self, &[u8; 16], &[u8]) -> bool
-pub fn lxmf_core::link_delivery::LinkDeliveryManager::message_delivery_snapshot(&self, [u8; 32]) -> core::option::Option<lxmf_core::link_delivery::MessageDeliverySnapshot>
-pub fn lxmf_core::link_delivery::LinkDeliveryManager::message_timeout_window(&self, [u8; 32]) -> core::option::Option<(std::time::Instant, core::time::Duration)>
-pub fn lxmf_core::link_delivery::LinkDeliveryManager::new(tokio::sync::mpsc::bounded::Sender<rns_transport::messages::TransportMessage>, core::option::Option<[u8; 64]>, core::option::Option<rns_crypto::ed25519::Ed25519PrivateKey>) -> Self
-pub fn lxmf_core::link_delivery::LinkDeliveryManager::observe_backchannel_packet_wait(&mut self, [u8; 16], [u8; 32], std::time::Instant, core::time::Duration, bool, core::option::Option<rns_transport::link_endpoint_dispatch::LinkEndpointDispatchCancellation>) -> bool
-pub fn lxmf_core::link_delivery::LinkDeliveryManager::observe_backchannel_resource_wait(&mut self, [u8; 16], [u8; 32], std::time::Instant, core::time::Duration) -> bool
-pub fn lxmf_core::link_delivery::LinkDeliveryManager::pending_count(&self) -> usize
-pub fn lxmf_core::link_delivery::LinkDeliveryManager::poll_ready(&mut self, &mut core::task::wake::Context<'_>) -> core::task::poll::Poll<()>
-pub fn lxmf_core::link_delivery::LinkDeliveryManager::propagation_link_snapshot(&self, [u8; 16]) -> core::option::Option<lxmf_core::link_delivery::DirectLinkSnapshot>
-pub fn lxmf_core::link_delivery::LinkDeliveryManager::provide_link_request_keys(&mut self, [u8; 16], rns_link::handshake::EphemeralKeys)
-pub fn lxmf_core::link_delivery::LinkDeliveryManager::provide_next_hop_hardware_mtu(&mut self, [u8; 16], core::option::Option<u32>)
-pub fn lxmf_core::link_delivery::LinkDeliveryManager::register_backchannel(&mut self, [u8; 16], [u8; 16])
-pub fn lxmf_core::link_delivery::LinkDeliveryManager::remove_backchannel(&mut self, &[u8; 16]) -> core::option::Option<[u8; 16]>
-pub fn lxmf_core::link_delivery::LinkDeliveryManager::session_count(&self) -> usize
-pub fn lxmf_core::link_delivery::LinkDeliveryManager::set_backchannel_sender(&mut self, tokio::sync::mpsc::bounded::Sender<lxmf_core::link_delivery::BackchannelSendCommand>)
-pub fn lxmf_core::link_delivery::LinkDeliveryManager::set_cancellation_aware_backchannel_sender(&mut self, tokio::sync::mpsc::bounded::Sender<lxmf_core::link_delivery::BackchannelSendCommand>)
-pub fn lxmf_core::link_delivery::LinkDeliveryManager::set_inbound_packet_sender(&mut self, tokio::sync::mpsc::unbounded::UnboundedSender<(alloc::vec::Vec<u8>, [u8; 16])>)
-pub fn lxmf_core::link_delivery::LinkDeliveryManager::set_inbound_resource_accept_handler<F>(&mut self, F) where F: core::ops::function::Fn([u8; 16], &rns_protocol::resource_adv::ResourceAdvertisement) -> bool + core::marker::Send + core::marker::Sync + 'static
-pub fn lxmf_core::link_delivery::LinkDeliveryManager::set_inbound_resource_completion_handler<F>(&mut self, F) where F: core::ops::function::Fn([u8; 16], [u8; 32], alloc::vec::Vec<u8>) + core::marker::Send + core::marker::Sync + 'static
-pub fn lxmf_core::link_delivery::LinkDeliveryManager::set_inbound_resource_concluded_handler<F>(&mut self, F) where F: core::ops::function::Fn([u8; 16], [u8; 32]) + core::marker::Send + core::marker::Sync + 'static
-pub fn lxmf_core::link_delivery::LinkDeliveryManager::set_inbound_resource_limit_bytes(&mut self, usize)
-pub fn lxmf_core::link_delivery::LinkDeliveryManager::set_link_endpoint_dispatch_handle(&mut self, rns_transport::link_endpoint_dispatch::LinkEndpointDispatchHandle)
-pub fn lxmf_core::link_delivery::LinkDeliveryManager::set_link_request_stamper(&mut self, rns_link::stamp::LinkRequestStamper)
-pub fn lxmf_core::link_delivery::LinkDeliveryManager::start_backchannel_delivery(&mut self, lxmf_core::message::LxMessage, [u8; 16]) -> core::result::Result<lxmf_core::link_delivery::BackchannelStartReport, lxmf_core::link_delivery::BackchannelStartFailure>
-pub fn lxmf_core::link_delivery::LinkDeliveryManager::start_delivery(&mut self, lxmf_core::message::LxMessage, [u8; 16], u8) -> core::result::Result<[u8; 16], lxmf_core::link_delivery::LinkDeliveryStartFailure>
-pub fn lxmf_core::link_delivery::LinkDeliveryManager::start_delivery_with_report(&mut self, lxmf_core::message::LxMessage, [u8; 16], u8) -> core::result::Result<lxmf_core::link_delivery::DirectLinkStartReport, lxmf_core::link_delivery::LinkDeliveryStartFailure>
-pub fn lxmf_core::link_delivery::LinkDeliveryManager::start_delivery_with_report_and_timing(&mut self, lxmf_core::message::LxMessage, [u8; 16], u8, lxmf_core::link_delivery::LinkEstablishmentTiming) -> core::result::Result<lxmf_core::link_delivery::DirectLinkStartReport, lxmf_core::link_delivery::LinkDeliveryStartFailure>
-pub fn lxmf_core::link_delivery::LinkDeliveryManager::start_delivery_with_timing(&mut self, lxmf_core::message::LxMessage, [u8; 16], u8, lxmf_core::link_delivery::LinkEstablishmentTiming) -> core::result::Result<[u8; 16], lxmf_core::link_delivery::LinkDeliveryStartFailure>
-pub fn lxmf_core::link_delivery::LinkDeliveryManager::start_packed_delivery(&mut self, lxmf_core::message::LxMessage, [u8; 16], u8, alloc::vec::Vec<u8>, bool) -> core::result::Result<[u8; 16], lxmf_core::link_delivery::LinkDeliveryStartFailure>
-pub fn lxmf_core::link_delivery::LinkDeliveryManager::start_packed_delivery_with_timing(&mut self, lxmf_core::message::LxMessage, [u8; 16], u8, alloc::vec::Vec<u8>, bool, lxmf_core::link_delivery::LinkEstablishmentTiming) -> core::result::Result<[u8; 16], lxmf_core::link_delivery::LinkDeliveryStartFailure>
-pub fn lxmf_core::link_delivery::LinkDeliveryManager::stats(&self) -> lxmf_core::link_delivery::LinkDeliveryStats
-pub fn lxmf_core::link_delivery::LinkDeliveryManager::take_backchannel_resource_cancellations(&mut self) -> alloc::vec::Vec<lxmf_core::link_delivery::BackchannelResourceCancelRequest>
-pub fn lxmf_core::link_delivery::LinkDeliveryManager::take_delivery_events(&mut self) -> alloc::vec::Vec<lxmf_core::link_delivery::LxmfDeliveryEvent>
-pub fn lxmf_core::link_delivery::LinkDeliveryManager::tick(&mut self) -> alloc::vec::Vec<lxmf_core::link_delivery::DeliveryResult>
-pub struct lxmf_core::link_delivery::LinkDeliveryStartFailure
-pub lxmf_core::link_delivery::LinkDeliveryStartFailure::error: lxmf_core::link_delivery::LinkDeliveryStartError
-pub lxmf_core::link_delivery::LinkDeliveryStartFailure::message: alloc::boxed::Box<lxmf_core::message::LxMessage>
-impl core::error::Error for lxmf_core::link_delivery::LinkDeliveryStartFailure
-impl core::fmt::Display for lxmf_core::link_delivery::LinkDeliveryStartFailure
-pub fn lxmf_core::link_delivery::LinkDeliveryStartFailure::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
-pub struct lxmf_core::link_delivery::LinkDeliveryStats
-pub lxmf_core::link_delivery::LinkDeliveryStats::active_direct_sessions: usize
-pub lxmf_core::link_delivery::LinkDeliveryStats::backchannel_sessions: usize
-pub lxmf_core::link_delivery::LinkDeliveryStats::direct_sessions: usize
-pub lxmf_core::link_delivery::LinkDeliveryStats::establishing_direct_sessions: usize
-pub lxmf_core::link_delivery::LinkDeliveryStats::idle_direct_sessions: usize
-pub lxmf_core::link_delivery::LinkDeliveryStats::in_flight_deliveries: usize
-pub lxmf_core::link_delivery::LinkDeliveryStats::one_shot_sessions: usize
-pub lxmf_core::link_delivery::LinkDeliveryStats::pending_backchannel_deliveries: usize
-pub lxmf_core::link_delivery::LinkDeliveryStats::pending_backchannel_starts: usize
-pub lxmf_core::link_delivery::LinkDeliveryStats::queued_deliveries: usize
-pub lxmf_core::link_delivery::LinkDeliveryStats::sessions: usize
-pub struct lxmf_core::link_delivery::LinkEstablishmentTiming
-impl lxmf_core::link_delivery::LinkEstablishmentTiming
-pub const fn lxmf_core::link_delivery::LinkEstablishmentTiming::first_hop_timeout(self) -> core::time::Duration
-pub fn lxmf_core::link_delivery::LinkEstablishmentTiming::from_first_hop_bitrate(u64) -> Self
-pub fn lxmf_core::link_delivery::LinkEstablishmentTiming::from_first_hop_bitrate_and_mtu(u64, u32) -> Self
-pub const fn lxmf_core::link_delivery::LinkEstablishmentTiming::from_first_hop_timeout(core::time::Duration) -> Self
-pub fn lxmf_core::link_delivery::LinkEstablishmentTiming::timeout_for_hops(self, u8) -> core::time::Duration
-impl core::default::Default for lxmf_core::link_delivery::LinkEstablishmentTiming
-pub fn lxmf_core::link_delivery::LinkEstablishmentTiming::default() -> Self
-pub struct lxmf_core::link_delivery::LxmfDeliveryEvent
-pub lxmf_core::link_delivery::LxmfDeliveryEvent::attempts: u32
-pub lxmf_core::link_delivery::LxmfDeliveryEvent::delivery_state: lxmf_core::link_delivery::DeliveryState
-pub lxmf_core::link_delivery::LxmfDeliveryEvent::dest_hash: [u8; 16]
-pub lxmf_core::link_delivery::LxmfDeliveryEvent::in_flight_deliveries: usize
-pub lxmf_core::link_delivery::LxmfDeliveryEvent::kind: lxmf_core::link_delivery::LxmfDeliveryEventKind
-pub lxmf_core::link_delivery::LxmfDeliveryEvent::link_id: [u8; 16]
-pub lxmf_core::link_delivery::LxmfDeliveryEvent::link_state: rns_link::link::LinkState
-pub lxmf_core::link_delivery::LxmfDeliveryEvent::method: lxmf_core::link_delivery::LxmfDeliveryEventMethod
-pub lxmf_core::link_delivery::LxmfDeliveryEvent::msg_hash: core::option::Option<[u8; 32]>
-pub lxmf_core::link_delivery::LxmfDeliveryEvent::progress: core::option::Option<f64>
-pub lxmf_core::link_delivery::LxmfDeliveryEvent::queued_deliveries: usize
-pub lxmf_core::link_delivery::LxmfDeliveryEvent::reason: core::option::Option<alloc::string::String>
-pub lxmf_core::link_delivery::LxmfDeliveryEvent::representation: lxmf_core::constants::DeliveryRepresentation
-pub struct lxmf_core::link_delivery::MessageDeliverySnapshot
-pub lxmf_core::link_delivery::MessageDeliverySnapshot::delivery_state: lxmf_core::link_delivery::DeliveryState
-pub lxmf_core::link_delivery::MessageDeliverySnapshot::dest_hash: [u8; 16]
-pub lxmf_core::link_delivery::MessageDeliverySnapshot::in_flight_deliveries: usize
-pub lxmf_core::link_delivery::MessageDeliverySnapshot::link_id: [u8; 16]
-pub lxmf_core::link_delivery::MessageDeliverySnapshot::link_state: rns_link::link::LinkState
-pub lxmf_core::link_delivery::MessageDeliverySnapshot::progress: f64
-pub lxmf_core::link_delivery::MessageDeliverySnapshot::queued: bool
-pub lxmf_core::link_delivery::MessageDeliverySnapshot::queued_deliveries: usize
-pub lxmf_core::link_delivery::MessageDeliverySnapshot::representation: lxmf_core::constants::DeliveryRepresentation
-pub struct lxmf_core::link_delivery::PendingDelivery
-pub lxmf_core::link_delivery::PendingDelivery::auto_compress: bool
-pub lxmf_core::link_delivery::PendingDelivery::backchannel_identified: bool
-pub lxmf_core::link_delivery::PendingDelivery::dest_hash: [u8; 16]
-pub lxmf_core::link_delivery::PendingDelivery::establishment_timeout: core::time::Duration
-pub lxmf_core::link_delivery::PendingDelivery::failure_reason: core::option::Option<alloc::string::String>
-pub lxmf_core::link_delivery::PendingDelivery::link: rns_link::link::Link
-pub lxmf_core::link_delivery::PendingDelivery::message: lxmf_core::link_delivery::RetainedDeliveryMessage
-pub lxmf_core::link_delivery::PendingDelivery::msg_hash: core::option::Option<[u8; 32]>
-pub lxmf_core::link_delivery::PendingDelivery::packed_override: core::option::Option<alloc::vec::Vec<u8>>
-pub lxmf_core::link_delivery::PendingDelivery::packet_proof_hash: core::option::Option<[u8; 32]>
-pub lxmf_core::link_delivery::PendingDelivery::remaining_segments: core::option::Option<rns_protocol::resource::LazyMultiSegmentOutbound>
-pub lxmf_core::link_delivery::PendingDelivery::reusable: bool
-pub lxmf_core::link_delivery::PendingDelivery::started_at: std::time::Instant
-pub lxmf_core::link_delivery::PendingDelivery::state: lxmf_core::link_delivery::DeliveryState
-pub lxmf_core::link_delivery::PendingDelivery::timeout: core::time::Duration
-pub lxmf_core::link_delivery::PendingDelivery::transfer: core::option::Option<rns_protocol::resource::OutboundTransfer>
-pub struct lxmf_core::link_delivery::RetainedDeliveryMessage
-impl lxmf_core::link_delivery::RetainedDeliveryMessage
-pub fn lxmf_core::link_delivery::RetainedDeliveryMessage::message_id(&self) -> [u8; 32]
-pub fn lxmf_core::link_delivery::RetainedDeliveryMessage::retained_wire_bytes(&self) -> usize
-impl core::convert::From<lxmf_core::message::LxMessage> for lxmf_core::link_delivery::RetainedDeliveryMessage
-pub fn lxmf_core::link_delivery::RetainedDeliveryMessage::from(lxmf_core::message::LxMessage) -> Self
-impl core::ops::deref::Deref for lxmf_core::link_delivery::RetainedDeliveryMessage
-pub type lxmf_core::link_delivery::RetainedDeliveryMessage::Target = lxmf_core::message::MessageMetadata
-pub fn lxmf_core::link_delivery::RetainedDeliveryMessage::deref(&self) -> &Self::Target
-impl core::ops::deref::DerefMut for lxmf_core::link_delivery::RetainedDeliveryMessage
-pub fn lxmf_core::link_delivery::RetainedDeliveryMessage::deref_mut(&mut self) -> &mut Self::Target
-pub const lxmf_core::link_delivery::LINK_ID_AWAITING_KEYS: [u8; 16]
-pub fn lxmf_core::link_delivery::is_retryable_link_delivery_failure(&str) -> bool
 pub mod lxmf_core::message
 pub enum lxmf_core::message::FieldMapKey<'a>
 pub lxmf_core::message::FieldMapKey::Integer(lxmf_core::message::FieldId)
@@ -908,8 +800,6 @@ pub fn lxmf_core::message::LxMessage::verify_signature(&self, &rns_crypto::ed255
 pub fn lxmf_core::message::LxMessage::wire_bytes(&self) -> &[u8]
 pub fn lxmf_core::message::LxMessage::wire_owned(&self) -> bytes::bytes::Bytes
 pub fn lxmf_core::message::LxMessage::write_to_directory(&self, &str) -> core::result::Result<alloc::string::String, lxmf_core::message::MessageError>
-impl core::convert::From<lxmf_core::message::LxMessage> for lxmf_core::link_delivery::RetainedDeliveryMessage
-pub fn lxmf_core::link_delivery::RetainedDeliveryMessage::from(lxmf_core::message::LxMessage) -> Self
 impl core::ops::deref::Deref for lxmf_core::message::LxMessage
 pub type lxmf_core::message::LxMessage::Target = lxmf_core::message::MessageMetadata
 pub fn lxmf_core::message::LxMessage::deref(&self) -> &Self::Target
@@ -1221,8 +1111,6 @@ pub fn lxmf_core::message::LxMessage::verify_signature(&self, &rns_crypto::ed255
 pub fn lxmf_core::message::LxMessage::wire_bytes(&self) -> &[u8]
 pub fn lxmf_core::message::LxMessage::wire_owned(&self) -> bytes::bytes::Bytes
 pub fn lxmf_core::message::LxMessage::write_to_directory(&self, &str) -> core::result::Result<alloc::string::String, lxmf_core::message::MessageError>
-impl core::convert::From<lxmf_core::message::LxMessage> for lxmf_core::link_delivery::RetainedDeliveryMessage
-pub fn lxmf_core::link_delivery::RetainedDeliveryMessage::from(lxmf_core::message::LxMessage) -> Self
 impl core::ops::deref::Deref for lxmf_core::message::LxMessage
 pub type lxmf_core::message::LxMessage::Target = lxmf_core::message::MessageMetadata
 pub fn lxmf_core::message::LxMessage::deref(&self) -> &Self::Target
@@ -1693,11 +1581,13 @@ pub fn lxmf_core::propagation_client::PropagationClient::admission_status(&self)
 pub fn lxmf_core::propagation_client::PropagationClient::available_messages(&self) -> &[alloc::vec::Vec<u8>]
 pub fn lxmf_core::propagation_client::PropagationClient::cancel_download(&mut self)
 pub fn lxmf_core::propagation_client::PropagationClient::link_id(&self) -> core::option::Option<[u8; 16]>
+pub fn lxmf_core::propagation_client::PropagationClient::link_slot(&self) -> lxmf_core::propagation_link::PropagationLinkSlot
 pub fn lxmf_core::propagation_client::PropagationClient::new(tokio::sync::mpsc::bounded::Sender<rns_transport::messages::TransportMessage>, rns_identity::identity::Identity) -> Self
 pub fn lxmf_core::propagation_client::PropagationClient::received_count(&self) -> usize
 pub fn lxmf_core::propagation_client::PropagationClient::replace_durable_haves(&mut self, impl core::iter::traits::collect::IntoIterator<Item = lxmf_core::admission::DurableHave>)
 pub fn lxmf_core::propagation_client::PropagationClient::replace_local_message_ids<I>(&mut self, I) where I: core::iter::traits::collect::IntoIterator<Item = alloc::vec::Vec<u8>>
 pub fn lxmf_core::propagation_client::PropagationClient::set_delivery_limit(&mut self, f64)
+pub fn lxmf_core::propagation_client::PropagationClient::set_link_slot(&mut self, lxmf_core::propagation_link::PropagationLinkSlot)
 pub fn lxmf_core::propagation_client::PropagationClient::set_propagation_node(&mut self, [u8; 16])
 pub fn lxmf_core::propagation_client::PropagationClient::set_retain_synced_on_node(&mut self, bool)
 pub fn lxmf_core::propagation_client::PropagationClient::set_suppression_ledger(&mut self, lxmf_core::admission::SuppressionLedger, lxmf_core::admission::AdmissionEpochs)
@@ -1725,6 +1615,17 @@ pub lxmf_core::propagation_client::PropagationTransferStatus::state: lxmf_core::
 impl core::default::Default for lxmf_core::propagation_client::PropagationTransferStatus
 pub fn lxmf_core::propagation_client::PropagationTransferStatus::default() -> Self
 pub const lxmf_core::propagation_client::PR_PATH_TIMEOUT: u64
+pub mod lxmf_core::propagation_link
+pub struct lxmf_core::propagation_link::PropagationLinkPacket
+pub lxmf_core::propagation_link::PropagationLinkPacket::data: alloc::vec::Vec<u8>
+pub lxmf_core::propagation_link::PropagationLinkPacket::link_id: [u8; 16]
+pub struct lxmf_core::propagation_link::PropagationLinkSlot
+impl lxmf_core::propagation_link::PropagationLinkSlot
+pub fn lxmf_core::propagation_link::PropagationLinkSlot::link(&self) -> core::option::Option<([u8; 16], [u8; 16])>
+pub fn lxmf_core::propagation_link::PropagationLinkSlot::new() -> Self
+pub fn lxmf_core::propagation_link::PropagationLinkSlot::subscribe(&self) -> tokio::sync::mpsc::unbounded::UnboundedReceiver<lxmf_core::propagation_link::PropagationLinkPacket>
+impl core::fmt::Debug for lxmf_core::propagation_link::PropagationLinkSlot
+pub fn lxmf_core::propagation_link::PropagationLinkSlot::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 pub mod lxmf_core::propagation_node
 pub enum lxmf_core::propagation_node::GetRequestAction
 pub lxmf_core::propagation_node::GetRequestAction::Respond(alloc::vec::Vec<u8>)

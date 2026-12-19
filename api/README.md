@@ -4,7 +4,8 @@ This guide describes the 1.6.0 API, published as v1.6.0. Application code should
 re-exports the message types without wrappers. The equivalent module-qualified
 paths remain available. The [1.6 migration guide](migrations/1.6.md) covers the move from 1.5; the [1.5 migration guide](migrations/1.5.md) covers
 the changes since 1.4.0. The [1.6.1 migration guide](migrations/1.6.1.md) covers the unreleased move of
-peer sync and Offline Inbox downloads onto rsReticulum's runtime Link.
+peer sync, Offline Inbox downloads and message delivery onto rsReticulum's
+runtime Link.
 
 The compiled `lxmf-core` `message` example demonstrates message construction,
 signing, packing, and unpacking through this path.
@@ -34,62 +35,24 @@ and an explicit version decision.
 
 ## Delivery-owner integration
 
-`LinkDeliveryManager::poll_ready` lets one embedding task wait for inbound
-delivery packets, local admission acknowledgements, endpoint lifecycle changes,
-and staged-transport capacity. On readiness, call `drain_events` and `tick`.
-Keep periodic ticks for protocol deadlines, but schedule application maintenance
-separately. Drains are bounded and may leave another ready turn. Cancelling the
-wait does not discard a packet or publish an unread endpoint binding; existing
-periodic consumers remain supported. The API is provisional delivery-owner
-integration, not a new wire protocol or success signal.
+`DeliveryLinks` (the `runtime` feature) carries Direct and propagated messages
+over rsReticulum's runtime Links, as `LXMRouter.process_outbound` does. The
+router plans each message; the embedder hands `DeliverOverLink` actions to
+`start_direct` or `start_propagated` and reports `link_state`,
+`propagation_link_state` and `owns` back in `OutboundInputs`. Each message ends
+in one `DeliveryResult`: `Complete`, `Rejected`, or `Failed`, after which the
+router's `outbound_link_closed` handles the Link as Python's CLOSED branch does.
+`poll_ready` wakes one embedding task for `tick`; keep periodic ticks too.
 
-`LinkDeliveryManager::set_link_endpoint_dispatch_handle` opts Direct packet
-sends into the Reticulum owner's exact local-admission receipts. Supply the
-handle from the same runtime that owns the manager's transport channel.
-Local FIFO residence and the subsequent measured-RTT proof wait are different
-phases; neither is a recipient delivery confirmation.
-
-Applications using responder-owned backchannels should forward the ordered
-`LinkManagerAccountingEvent` packet and Resource wait observations through
-`observe_backchannel_packet_wait` and `observe_backchannel_resource_wait`,
-retaining the exact packet/resource identity and original timestamps.
-Forward the optional exact packet-cancellation capability with its original
-wait observation as well. A separate application owner can then cancel a
-packet still awaiting local admission without closing the shared Link. This
-cannot retract driver-admitted bytes. When a command receipt cannot be
-published to its message owner, retain its exact identity for bounded cleanup;
-close and drain a oneshot receiver before discarding it to fence concurrent
-publication.
-Adapters implementing that close-and-drain protocol can install their sender
-with `set_cancellation_aware_backchannel_sender`, allowing cancellation before
-the command receipt arrives to notify the adapter immediately. The existing
-`set_backchannel_sender` retains legacy receipt-after-cancellation behavior.
-Each pending send captures its adapter policy; replacing a sender does not
-retroactively change cancellation semantics for older sends.
-`message_timeout_window` exposes the finite current owner window for an outer
-orphan watchdog. Externally observed Resource windows include a bounded
-180-second notification allowance measured from the original protocol deadline;
-this does not alter the Resource engine's timeout or delay explicit terminal
-events. It is not renewed by receiving the same observation or by keepalives.
-Queued messages without an active protocol owner receive no
-blanket timeout exemption. Explicit rejection and cancellation are not evidence
-of a failed route.
-
-When an authenticated recipient announcement rules out compression, call
-`LinkDeliveryManager::disable_pending_direct_compression` before advancing
-ready delivery events. It updates unconstructed Direct Resources and queued
-messages, including Link setup waits. Constructed Resources and split plans
-remain immutable, and propagation envelopes keep their independent policy.
-The call only disables compression; new submissions still carry their policy.
-This additive API remains provisional delivery-owner integration.
-
-Applications that reserve inbound attachment memory can opt into
-`set_inbound_resource_completion_handler`. It receives one owned completed
-payload before the ordinary conclusion callback, so an application can move
-its exact Link/Resource reservation into a queued payload and retain it through
-processing. This synchronous callback must not block. It replaces the legacy
-inbound packet-channel delivery for that Resource, without cloning the data;
-applications that do not install it keep the existing completion behavior.
+Identified inbound Links become backchannels with `register_backchannel`, given
+a `LinkHandle` for the responder Link (`DestinationHandle::link` or
+`LinkHandle::responder`); report closed ones with `backchannel_closed`. After a
+first delivery a direct Link identifies and takes the peer's packets and
+Resources up to `set_inbound_resource_limit_bytes`, through the inbound packet
+sender and the optional accept, completion and concluded handlers. Share the
+propagation node's Link with Offline Inbox downloads by giving the pool
+`PropagationClient::link_slot`. When an announce rules out compression,
+`disable_pending_direct_compression` covers messages not yet on their Link.
 
 ## Compatibility checks
 
