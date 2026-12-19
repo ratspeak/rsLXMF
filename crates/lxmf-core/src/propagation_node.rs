@@ -411,7 +411,8 @@ pub struct ValidatedOpaquePropagationBlob {
 }
 impl ValidatedOpaquePropagationBlob {
     pub fn validate(bytes: bytes::Bytes, minimum_stamp_cost: f64) -> Option<Self> {
-        if bytes.len() < DESTINATION_LENGTH + 1 + 32
+        // LXStamper.validate_pn_stamp refuses what cannot hold a message and a stamp.
+        if bytes.len() <= LXMF_OVERHEAD + STAMP_SIZE
             || bytes.len() > rns_protocol::resource::MAX_RESOURCE_SIZE
         {
             return None;
@@ -2172,7 +2173,7 @@ pub(crate) mod tests {
         assert!(node.is_destination_ignored(&destination));
 
         let mut blob = destination.to_vec();
-        blob.extend_from_slice(b"encrypted-lxmf");
+        blob.extend_from_slice(&[0x5E; LXMF_OVERHEAD]);
         assert!(!node.accept_blob_fixture(&blob, 0));
         assert_eq!(node.message_count(), 0);
         assert!(node.pending_write_ids.is_empty());
@@ -2408,13 +2409,13 @@ pub(crate) mod tests {
     #[test]
     fn prepared_offer_revalidates_store_generation_before_install() {
         let mut node = durable_test_node(PropagationNodeConfig::default(), [0xAA; 16]);
-        let mut first = vec![0x11; DESTINATION_LENGTH + 1];
+        let mut first = vec![0x11; LXMF_OVERHEAD + 1];
         first[0] = 0x01;
         assert!(node.accept_blob_fixture(&first, 0));
         let policy = OutboundOfferPolicy::unrestricted([0xBB; 16]);
         let snapshot = node.snapshot_sync_offer_preparation(&policy);
 
-        let mut second = vec![0x22; DESTINATION_LENGTH + 1];
+        let mut second = vec![0x22; LXMF_OVERHEAD + 1];
         second[0] = 0x02;
         assert!(node.accept_blob_fixture(&second, 0));
         let prepared = prepare_sync_offer_snapshot(snapshot);
@@ -3339,7 +3340,7 @@ pub(crate) mod tests {
     fn a_zero_value_stamp_is_processed_but_never_stored() {
         let mut node = durable_test_node(PropagationNodeConfig::default(), [0xAA; 16]);
         let mut data = vec![0xBB; 16];
-        data.extend_from_slice(&[0x11; 96]);
+        data.extend_from_slice(&[0x11; 112]);
         let tid = rns_crypto::sha::full_hash(&data);
         let stamp = (0u64..)
             .map(|counter| {
@@ -3433,7 +3434,7 @@ pub(crate) mod tests {
         .unwrap();
 
         let mut lxmf_data = vec![0xBB; 16];
-        lxmf_data.extend_from_slice(&[0xCC; 128]);
+        lxmf_data.extend_from_slice(&[0xCC; 160]);
         assert!(node.accept_blob_fixture(&lxmf_data, 0));
 
         let full_id = rns_crypto::sha::full_hash(&lxmf_data);
@@ -3478,7 +3479,7 @@ pub(crate) mod tests {
         .unwrap();
 
         let mut lxmf_data = vec![0xBB; 16];
-        lxmf_data.extend_from_slice(&[0xCC; 128]);
+        lxmf_data.extend_from_slice(&[0xCC; 160]);
         let stamp = [0x5A; 32];
         let full_id = rns_crypto::sha::full_hash(&lxmf_data);
 
@@ -3525,7 +3526,7 @@ pub(crate) mod tests {
         let _ = std::fs::remove_dir_all(&dir);
 
         let mut lxmf_data = vec![0xBB; 16];
-        lxmf_data.extend_from_slice(&[0xCC; 128]);
+        lxmf_data.extend_from_slice(&[0xCC; 160]);
         let stamp = [0x5A; 32];
         let full_id = rns_crypto::sha::full_hash(&lxmf_data);
 
@@ -3587,6 +3588,16 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn deposits_too_short_for_a_message_and_stamp_are_refused() {
+        let (data, stamp) = pn_vector(PN_NE_STAMP);
+        let floor = LXMF_OVERHEAD + STAMP_SIZE;
+        let at_floor = [&data[..floor - STAMP_SIZE], &stamp].concat();
+        assert!(ValidatedOpaquePropagationBlob::validate(at_floor.into(), 0.0).is_none());
+        let over = [&data[..floor - STAMP_SIZE + 1], &stamp].concat();
+        assert!(ValidatedOpaquePropagationBlob::validate(over.into(), 0.0).is_some());
+    }
+
+    #[test]
     fn non_expanded_deposits_validate_with_their_own_value() {
         let (data, stamp) = pn_vector(PN_NE_STAMP);
         let blob = ValidatedOpaquePropagationBlob::validate(
@@ -3626,7 +3637,7 @@ pub(crate) mod tests {
         let mut node = durable_test_node(config, [0xAA; 16]);
 
         let mut lxmf_data = vec![0xBB; 16];
-        lxmf_data.extend_from_slice(&[0xCC; 128]);
+        lxmf_data.extend_from_slice(&[0xCC; 160]);
 
         assert!(!node.accept_blob_fixture(&lxmf_data, 7));
         assert_eq!(node.message_count(), 0);
@@ -3649,7 +3660,7 @@ pub(crate) mod tests {
         .unwrap();
 
         let mut lxmf_data = vec![0xBB; 16];
-        lxmf_data.extend_from_slice(&[0xCC; 128]);
+        lxmf_data.extend_from_slice(&[0xCC; 160]);
         assert!(node.accept_blob_fixture(&lxmf_data, 0));
         drop(node);
 
@@ -3693,7 +3704,7 @@ pub(crate) mod tests {
     #[test]
     fn test_opaque_blob_reload_preserves_bytes_and_accounting_at_minimum_lengths() {
         use rmpv::Value;
-        for len in [17, 31, 32, 33, 48, 49, 144] {
+        for len in [LXMF_OVERHEAD + 1, 128, 144, 255] {
             let dir = tempfile::tempdir().unwrap();
             let path = dir.path().join("store");
             let mut node = PropagationNode::with_storage(
@@ -3702,7 +3713,7 @@ pub(crate) mod tests {
                 path.clone(),
             )
             .unwrap();
-            assert!(!node.accept_blob_fixture(&[0xBB; 16], 0));
+            assert!(!node.accept_blob_fixture(&[0xBB; LXMF_OVERHEAD], 0));
             let mut blob = vec![0xBB; 16];
             blob.resize(len, 0xCC);
             let (stamp, value) = fixture_stamp(&blob, 0);
@@ -3842,7 +3853,7 @@ pub(crate) mod tests {
         .unwrap();
 
         let mut blob = vec![0xBB; 16];
-        blob.extend_from_slice(&[0x11; 64]);
+        blob.extend_from_slice(&[0x11; 112]);
         assert!(node.accept_blob_fixture(&blob, 0));
         let tid = rns_crypto::sha::full_hash(&blob);
 
@@ -3898,7 +3909,7 @@ pub(crate) mod tests {
         .unwrap();
 
         let mut blob = vec![0xBB; 16];
-        blob.extend_from_slice(&[0x22; 48]);
+        blob.extend_from_slice(&[0x22; 112]);
         assert!(node.accept_blob_fixture(&blob, 0));
         let tid = rns_crypto::sha::full_hash(&blob);
 
@@ -3939,12 +3950,12 @@ pub(crate) mod tests {
             blob.extend(std::iter::repeat_n(fill, total_len - 16));
             blob
         };
-        // Cumulative starts at 24, +16 per message: a (100 B) -> 140;
-        // b (350 B) -> 506 > 500 so skipped (would pass a 1024-unit limit of
-        // 512, pinning the ×1000 wire unit); c (50 B) -> 206, still served.
-        let blob_a = make_blob(0x01, 100);
-        let blob_b = make_blob(0x02, 350);
-        let blob_c = make_blob(0x03, 50);
+        // Cumulative starts at 24, +16 per message: a (150 B) -> 190;
+        // b (300 B) -> 506 > 500 so skipped (would pass a 1024-unit limit of
+        // 512, pinning the ×1000 wire unit); c (120 B) -> 326, still served.
+        let blob_a = make_blob(0x01, 150);
+        let blob_b = make_blob(0x02, 300);
+        let blob_c = make_blob(0x03, 120);
         for blob in [&blob_a, &blob_b, &blob_c] {
             assert!(node.accept_blob_fixture(blob, 0));
         }
@@ -3991,7 +4002,7 @@ pub(crate) mod tests {
             blob
         };
         let blob_large = make_blob(0x04, 300);
-        let blob_small = make_blob(0x05, 100);
+        let blob_small = make_blob(0x05, 150);
         let blob_mid = make_blob(0x06, 200);
         for blob in [&blob_large, &blob_small, &blob_mid] {
             assert!(node.accept_blob_fixture(blob, 0));
@@ -4090,7 +4101,7 @@ pub(crate) mod tests {
             temporary.path().join("store"),
         )
         .unwrap();
-        let blob = vec![0xBB; 100];
+        let blob = vec![0xBB; 160];
         assert!(node.accept_blob_fixture(&blob, 0));
         let tid = rns_crypto::sha::full_hash(&blob);
         for limit in [
@@ -4142,7 +4153,7 @@ pub(crate) mod tests {
             temporary.path().join("store"),
         )
         .unwrap();
-        let blob = vec![0xBB; 100];
+        let blob = vec![0xBB; 200];
         assert!(node.accept_blob_fixture(&blob, 0));
         let tid = rns_crypto::sha::full_hash(&blob);
         let request = crate::encode_value(&Value::Array(vec![
@@ -4150,21 +4161,21 @@ pub(crate) mod tests {
             Value::Array(vec![]),
         ]));
         let (bytes, count) = node
-            .handle_get_request_bounded(&request, &[0xBB; 16], 103)
-            .into_response_with_served_count_bounded(103);
+            .handle_get_request_bounded(&request, &[0xBB; 16], 203)
+            .into_response_with_served_count_bounded(203);
         assert_eq!(count, 1);
-        assert_eq!(bytes.len(), 103);
-        assert!(bytes.capacity() <= 103);
+        assert_eq!(bytes.len(), 203);
+        assert!(bytes.capacity() <= 203);
         assert_eq!(
             rmpv::decode::read_value(&mut bytes.as_slice()).unwrap(),
             Value::Array(vec![Value::Binary(blob)])
         );
         let (bytes, count) = node
-            .handle_get_request_bounded(&request, &[0xBB; 16], 102)
-            .into_response_with_served_count_bounded(102);
+            .handle_get_request_bounded(&request, &[0xBB; 16], 202)
+            .into_response_with_served_count_bounded(202);
         assert_eq!(count, 0);
         assert_eq!(bytes, vec![0x90]);
-        assert!(bytes.capacity() <= 102);
+        assert!(bytes.capacity() <= 202);
     }
 
     #[test]
@@ -4177,17 +4188,17 @@ pub(crate) mod tests {
             temporary.path().join("store"),
         )
         .unwrap();
-        let blob = vec![0xBB; 100];
+        let blob = vec![0xBB; 200];
         assert!(node.accept_blob_fixture(&blob, 0));
         let tid = rns_crypto::sha::full_hash(&blob);
         let request = crate::encode_value(&Value::Array(vec![
             Value::Array(vec![Value::Binary(tid.to_vec())]),
             Value::Array(vec![]),
         ]));
-        let action = node.handle_get_request_bounded(&request, &[0xBB; 16], 103);
+        let action = node.handle_get_request_bounded(&request, &[0xBB; 16], 203);
         std::fs::write(&node.object_paths[&tid], vec![0; 4096]).unwrap();
         assert_eq!(
-            action.into_response_with_served_count_bounded(103),
+            action.into_response_with_served_count_bounded(203),
             (vec![0x90], 0)
         );
     }
@@ -4203,7 +4214,7 @@ pub(crate) mod tests {
         )
         .unwrap();
         for n in 0..4 {
-            let mut blob = vec![0xBB; 100 + n];
+            let mut blob = vec![0xBB; 120 + n];
             blob[20] = n as u8;
             assert!(node.accept_blob_fixture(&blob, 0));
         }

@@ -930,7 +930,7 @@ mod tests {
     async fn an_offer_over_the_mdu_and_a_batch_over_one_segment_reach_the_peer() {
         let node = node();
         // Forty IDs exceed the Link MDU; three 400 kB messages exceed one segment.
-        let mut ids = store(&node, 40, 100, 2);
+        let mut ids = store(&node, 40, 160, 2);
         ids.extend(store(&node, 3, 400_000, 3));
         let mut hub = Hub::start(vec![Reply::Value(Value::Boolean(true))]).await;
         let mut sync = hub.spawn(&node);
@@ -948,7 +948,7 @@ mod tests {
     #[tokio::test]
     async fn a_peer_holding_everything_completes_without_a_transfer() {
         let node = node();
-        let ids = store(&node, 2, 100, 4);
+        let ids = store(&node, 2, 160, 4);
         let hub = Hub::start(vec![Reply::Value(Value::Boolean(false))]).await;
         let mut sync = hub.spawn(&node);
         let events = collect(&mut sync).await;
@@ -971,7 +971,7 @@ mod tests {
     #[tokio::test]
     async fn offer_filters_reach_the_caller_before_the_result_without_an_offer() {
         let node = node();
-        let low = vec![0x11; 64];
+        let low = vec![0x12; 160];
         let oversized = vec![0x22; 700];
         assert!(node.lock().unwrap().accept_blob_fixture(&low, 0));
         assert!(node.lock().unwrap().accept_blob_fixture(&oversized, 2));
@@ -1014,7 +1014,7 @@ mod tests {
             (0xF3, PeerSyncTerminalState::Failed),
         ] {
             let node = node();
-            store(&node, 1, 100, 5);
+            store(&node, 1, 160, 5);
             let hub = Hub::start(vec![Reply::Value(Value::from(reply))]).await;
             let mut sync = hub.spawn(&node);
             let events = collect(&mut sync).await;
@@ -1029,7 +1029,7 @@ mod tests {
     #[tokio::test]
     async fn no_identity_identifies_and_offers_again_once() {
         let node = node();
-        store(&node, 1, 100, 6);
+        store(&node, 1, 160, 6);
         let mut hub = Hub::start(vec![
             Reply::Value(Value::from(0xF0)),
             Reply::Value(Value::Boolean(true)),
@@ -1054,7 +1054,7 @@ mod tests {
     #[tokio::test]
     async fn vanished_files_keep_the_generation_and_none_left_fails() {
         let node = node();
-        let ids = store(&node, 2, 100, 7);
+        let ids = store(&node, 2, 160, 7);
         let paths = node.lock().unwrap().plan_message_reads(&ids);
         std::fs::remove_file(&paths[0].path).unwrap();
         let mut hub = Hub::start(vec![Reply::Value(Value::Boolean(true))]).await;
@@ -1086,7 +1086,7 @@ mod tests {
     #[tokio::test]
     async fn cancel_closes_the_link_and_delivers_nothing_more() {
         let node = node();
-        store(&node, 1, 100, 8);
+        store(&node, 1, 160, 8);
         let mut hub = Hub::start(vec![Reply::Hang]).await;
         let mut sync = hub.spawn(&node);
         tokio::time::timeout(Duration::from_secs(10), async {
