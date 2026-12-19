@@ -21,11 +21,12 @@
 //! | [`propagation_node`]  | Propagation-node role logic                        |
 //! | [`propagation_client`]| Client side of propagation sync                    |
 //! | [`propagation_sync`]  | Outbound peer sync on a runtime Link (`runtime`)   |
+//! | [`delivery_links`]    | Direct and propagated delivery on runtime Links (`runtime`) |
+//! | [`propagation_link`]  | The propagation node's shared Link (`runtime`)     |
 //! | [`stamper`]           | Iterative and HKDF-expanded stamp workblocks       |
 //! | [`stamp_events`]      | Stamp work reported for an activity view           |
 //! | [`discovery_stamper`] | [`DiscoveryStamper`] impl for on-network discovery |
 //! | [`sync`]              | Shared peer-to-peer sync primitives                |
-//! | [`link_delivery`]     | Reticulum-link-based delivery path                 |
 //! | [`handlers`]          | Announce parsing and propagation control handlers         |
 //! | [`ticket`]            | Directional tickets for bypassing recipient stamp work   |
 //! | [`persist`]           | MessagePack-based on-disk state                    |
@@ -51,18 +52,6 @@ pub(crate) fn now_f64() -> f64 {
         .as_secs_f64()
 }
 
-/// `Instant::now() - age`, or return from the test when the monotonic clock is
-/// younger than `age`: Windows counts from boot, so fresh CI runners can't.
-#[cfg(test)]
-macro_rules! ago_or_skip {
-    ($age:expr) => {
-        match std::time::Instant::now().checked_sub($age) {
-            Some(instant) => instant,
-            None => return,
-        }
-    };
-}
-
 pub mod admission;
 pub mod admission_store;
 pub mod constants;
@@ -72,8 +61,6 @@ pub mod delivery_ratchet;
 pub mod discovery_stamper;
 pub mod handlers;
 pub mod inbound_resource;
-pub mod link_delivery;
-mod link_key_search;
 pub mod message;
 pub mod peer;
 pub mod peer_store;

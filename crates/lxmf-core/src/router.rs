@@ -4728,12 +4728,12 @@ mod tests {
         ));
         assert!(
             rx.try_recv().is_err(),
-            "Direct delivery requires LinkDeliveryManager, not router.execute_actions"
+            "Direct delivery requires DeliveryLinks, not router.execute_actions"
         );
         assert_eq!(
             router.pending_outbound.len(),
             1,
-            "core tick must leave Direct messages queued for LinkDeliveryManager"
+            "core tick must leave Direct messages queued for DeliveryLinks"
         );
         assert_eq!(
             router.pending_outbound[0].state,

@@ -369,14 +369,6 @@ fn adapter_processing_memory_shares_peak_budget_without_second_worker() {
     assert!(ProcessingLease::try_acquire(1).is_ok());
 }
 
-/// Unstamped link requests, so these Links open on the first tick.
-fn unstamped() -> rns_link::stamp::LinkRequestStamper {
-    rns_link::stamp::LinkRequestStamper::without_recall(rns_link::stamp::LinkStampPolicy {
-        always_stamp_lrs: false,
-        ..Default::default()
-    })
-}
-
 #[cfg(feature = "runtime")]
 /// A transport actor with a one-hop path to a peer over an interface whose
 /// 499-byte MTU cannot carry a Link.
@@ -449,38 +441,31 @@ async fn path_over_a_small_interface() -> (
     (tx, dest)
 }
 
-fn reject_link_request(
-    receiver: &mut tokio::sync::mpsc::Receiver<rns_transport::messages::TransportMessage>,
-) {
-    use rns_transport::messages::TransportMessage;
-    while let Ok(message) = receiver.try_recv() {
-        if let TransportMessage::SendLinkRequest { result_tx, .. } = message {
-            result_tx
-                .send(Err(
-                    rns_transport::link_messages::LinkRequestDispatchError::Capacity(
-                        rns_transport::InterfaceCapacityError::LinkCapacityUnavailable {
-                            interface_id: 7,
-                            clear_mtu: 499,
-                            required: 500,
-                        },
-                    ),
-                ))
-                .unwrap();
-            return;
+#[cfg(feature = "runtime")]
+#[tokio::test]
+async fn link_capacity_failure_fails_the_deposit_before_establishment_timeout() {
+    use lxmf_core::delivery_links::{DeliveryLinks, DeliveryResult};
+    let (tx, node) = path_over_a_small_interface().await;
+    let mut links = DeliveryLinks::new(tx, rns_identity::identity::Identity::new());
+    links
+        .start_propagated(message(None), node, vec![0; 64])
+        .unwrap();
+    let failed = tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        loop {
+            if let Some(result) = links.tick().pop() {
+                break result;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(5)).await;
         }
-    }
-    panic!("exact Link request dispatch channel was not staged");
-}
-#[test]
-fn link_capacity_failure_reaches_link_initiators_before_establishment_timeout() {
-    use lxmf_core::link_delivery::{DeliveryResult, LinkDeliveryManager};
-    let (tx, mut rx) = tokio::sync::mpsc::channel(32);
-    let mut delivery = LinkDeliveryManager::new(tx.clone(), None, None);
-    delivery.set_link_request_stamper(unstamped());
-    delivery.start_delivery(message(None), [3; 16], 1).unwrap();
-    reject_link_request(&mut rx);
-    assert!(delivery.tick().iter().any(
-        |result| matches!(result,DeliveryResult::Failed {reason,..} if reason.contains("499"))
+    })
+    .await
+    .unwrap();
+    assert!(matches!(
+        failed,
+        DeliveryResult::Failed {
+            link_activated: false,
+            ..
+        }
     ));
 }
 #[cfg(feature = "runtime")]
