@@ -7116,31 +7116,53 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn propagation_accounting_counts_duplicates() {
+    async fn propagation_accounting_counts_duplicates_and_distributes_only_new_entries() {
         let temp = tempfile::tempdir().unwrap();
         let peer_hash = [0x21; 16];
-        let first_id = [0x31; 32];
-        let second_id = [0x32; 32];
+        let other_peer = [0x22; 16];
         let mut router = LxmRouter::new(Default::default());
         let node = Arc::new(Mutex::new(
             PropagationNode::with_storage(
-                PropagationNodeConfig::default(),
+                PropagationNodeConfig {
+                    min_stamp_cost: 0.0,
+                    ..PropagationNodeConfig::default()
+                },
                 [0xAA; 16],
                 temp.path().join("store"),
             )
             .unwrap(),
         ));
+        // Stored, so the peers' unhandled sets keep them across the exit commit.
+        let store = |index: u8| {
+            let mut data = vec![0xDD; 16];
+            data.resize(160, index);
+            let mut stamped = data.clone();
+            stamped.extend_from_slice(&[0; 32]);
+            let blob = lxmf_core::propagation_node::ValidatedOpaquePropagationBlob::validate(
+                stamped.into(),
+                0.0,
+            )
+            .unwrap();
+            assert!(node.lock().unwrap().accept_stamped_propagated_blob(
+                &data,
+                &[0; 32],
+                blob.stamp_value()
+            ));
+            blob.transient_id()
+        };
+        let (first_id, second_id, client_id) = (store(1), store(2), store(3));
         let mut peering = PropagationPeering::open(
             PeerSyncContext {
                 transport_tx: mpsc::channel(1).0,
                 identity: Identity::new(),
-                propagation_node: node,
+                propagation_node: Arc::clone(&node),
             },
             &mut router,
             now_f64(),
         )
         .unwrap();
         router.peers.insert(peer_hash, LxmPeer::new(peer_hash));
+        router.peers.insert(other_peer, LxmPeer::new(other_peer));
 
         apply_propagation_store_commit(
             &mut router,
@@ -7163,11 +7185,19 @@ mod tests {
             Some(&mut peering),
             PropagationStoreCommitResult {
                 origin: PropagationStoreWriteOrigin::Client,
-                accounted: vec![([0x41; 32], 64), ([0x41; 32], 64)],
-                committed: vec![([0x41; 32], 64)],
+                accounted: vec![(client_id, 64), (client_id, 64)],
+                committed: vec![(client_id, 64)],
             },
         );
         assert_eq!(router.client_propagation_messages_received, 2);
+
+        // Only committed IDs are distributed, never back to the peer they came from.
+        peering.save_at_exit(&mut router, now_f64()).await;
+        let other = &router.peers[&other_peer].unhandled_messages;
+        assert!(other.contains(&first_id) && other.contains(&client_id));
+        assert!(!other.contains(&second_id));
+        let origin = &router.peers[&peer_hash].unhandled_messages;
+        assert!(!origin.contains(&first_id) && origin.contains(&client_id));
     }
 
     #[tokio::test]
