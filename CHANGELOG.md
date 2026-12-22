@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Hashing uses the processor's own SHA instructions on ARM, with rsReticulum.
+- Applications can keep a delivery destination's ratchet keys encrypted: `DeliveryRatchetState::load_or_initialize_with`.
 
 ## 1.6.1 - 2026-12-19
 

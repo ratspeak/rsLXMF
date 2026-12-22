@@ -43,6 +43,7 @@ bytes = "1"
 
 # Crypto
 sha2 = "0.11"
+zeroize = "1"
 rand = "0.8"
 
 # CLI

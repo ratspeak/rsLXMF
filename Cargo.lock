@@ -806,6 +806,7 @@ dependencies = [
  "tracing",
  "unicode-general-category",
  "unicode-normalization",
+ "zeroize",
 ]
 
 [[package]]
