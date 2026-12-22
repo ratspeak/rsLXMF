@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Hashing uses the processor's own SHA instructions on ARM, with rsReticulum.
+
 ## 1.6.1 - 2026-12-19
 
 - Propagation nodes sync backlogs of any size to their peers, and a sync stays connected for as long as its transfer takes.
