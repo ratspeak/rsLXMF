@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Releases add a `linux-aarch64` archive for Raspberry Pi and other 64-bit ARM Linux, built on an ARM runner with Bluetooth, and the archive check verifies each Linux binary's architecture.
 ## 1.6.2 - 2026-12-24
 
 - Hashing uses the processor's own SHA instructions on ARM, with rsReticulum.
