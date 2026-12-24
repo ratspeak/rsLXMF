@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Releases add a `linux-aarch64` archive for Raspberry Pi and other 64-bit ARM Linux, built on an ARM runner with Bluetooth, and the archive check verifies each Linux binary's architecture.
+
 ## 1.6.1 - 2026-12-19
 
 - Propagation nodes sync backlogs of any size to their peers, and a sync stays connected for as long as its transfer takes.
