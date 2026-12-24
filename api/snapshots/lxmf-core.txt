@@ -491,10 +491,16 @@ pub fn lxmf_core::delivery_ratchet::DeliveryRatchetState::destination(&self) -> 
 pub fn lxmf_core::delivery_ratchet::DeliveryRatchetState::destination_hash(&self) -> [u8; 16]
 pub fn lxmf_core::delivery_ratchet::DeliveryRatchetState::destination_mut(&mut self) -> &mut rns_identity::destination::Destination
 pub fn lxmf_core::delivery_ratchet::DeliveryRatchetState::load_or_initialize(&rns_identity::identity::Identity, [u8; 16], std::path::PathBuf, std::path::PathBuf, u64) -> core::result::Result<Self, lxmf_core::delivery_ratchet::DeliveryRatchetError>
+pub fn lxmf_core::delivery_ratchet::DeliveryRatchetState::load_or_initialize_with(&rns_identity::identity::Identity, [u8; 16], std::path::PathBuf, std::path::PathBuf, u64, lxmf_core::delivery_ratchet::RingFile) -> core::result::Result<Self, lxmf_core::delivery_ratchet::DeliveryRatchetError>
 pub fn lxmf_core::delivery_ratchet::DeliveryRatchetState::ring(&self) -> &rns_identity::ratchet::RatchetRing
 pub fn lxmf_core::delivery_ratchet::DeliveryRatchetState::ring_path(&self) -> &std::path::Path
 pub fn lxmf_core::delivery_ratchet::DeliveryRatchetState::save(&self, &rns_identity::identity::Identity)
 pub fn lxmf_core::delivery_ratchet::DeliveryRatchetState::save_durable(&self, &rns_identity::identity::Identity) -> core::io::error::Result<()>
+pub struct lxmf_core::delivery_ratchet::RingFile
+pub lxmf_core::delivery_ratchet::RingFile::read: fn(&std::path::Path) -> core::io::error::Result<zeroize::Zeroizing<alloc::vec::Vec<u8>>>
+pub lxmf_core::delivery_ratchet::RingFile::write: fn(&std::path::Path, &[u8]) -> core::io::error::Result<()>
+impl core::default::Default for lxmf_core::delivery_ratchet::RingFile
+pub fn lxmf_core::delivery_ratchet::RingFile::default() -> Self
 pub const lxmf_core::delivery_ratchet::DELIVERY_APP_NAME: &str
 pub mod lxmf_core::discovery_stamper
 pub struct lxmf_core::discovery_stamper::LxmfDiscoveryStamper

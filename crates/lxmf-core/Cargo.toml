@@ -33,6 +33,7 @@ rmp-serde = { workspace = true }
 rmpv = { workspace = true, features = ["with-serde"] }
 serde = { workspace = true }
 sha2 = { workspace = true }
+zeroize = { workspace = true }
 rand = { workspace = true }
 hex = { workspace = true }
 unicode-normalization = { workspace = true }

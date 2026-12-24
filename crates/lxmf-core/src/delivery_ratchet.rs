@@ -10,8 +10,12 @@ use rns_identity::announce::AnnounceStampExt;
 use rns_identity::announce_state::RatchetControlState;
 use rns_identity::destination::{AnnounceTime, DestType, Destination, Direction};
 use rns_identity::identity::Identity;
-use rns_identity::ratchet::{RatchetRing, RatchetRingFormat};
+use rns_identity::persistence;
+use rns_identity::ratchet::{
+    LoadedRatchetRing, RATCHET_FILE_MAX_BYTES, RatchetRing, RatchetRingFormat,
+};
 use thiserror::Error;
+use zeroize::Zeroizing;
 
 /// Reticulum aspect used by an LXMF delivery destination.
 pub const DELIVERY_APP_NAME: &str = "lxmf.delivery";
@@ -45,6 +49,39 @@ pub enum DeliveryRatchetError {
     Invariant(&'static str),
 }
 
+/// How the private-key ring's file is read and written, for a host that keeps
+/// its secrets encrypted. The default is a plain file, as Python keeps it.
+#[derive(Clone, Copy)]
+pub struct RingFile {
+    /// The contents of the file, which exists.
+    pub read: fn(&Path) -> std::io::Result<Zeroizing<Vec<u8>>>,
+    /// Replace the file's contents durably: an uncertain write is an error.
+    pub write: fn(&Path, &[u8]) -> std::io::Result<()>,
+}
+
+impl Default for RingFile {
+    fn default() -> Self {
+        Self {
+            read: |path| persistence::read_secret_file(path, RATCHET_FILE_MAX_BYTES),
+            write: |path, contents| {
+                persistence::durable_write(path, contents)
+                    .map(drop)
+                    .map_err(std::io::Error::other)
+            },
+        }
+    }
+}
+
+impl RingFile {
+    fn load(&self, path: &Path, identity: &Identity) -> std::io::Result<LoadedRatchetRing> {
+        RatchetRing::from_signed_bytes(&(self.read)(path)?, identity)
+    }
+
+    fn save(&self, path: &Path, ring: &RatchetRing, identity: &Identity) -> std::io::Result<()> {
+        (self.write)(path, &ring.to_signed_bytes(identity)?)
+    }
+}
+
 /// Owns the private-key ring, signed control sidecar, and exact tagged-response
 /// cache for one `lxmf.delivery` destination.
 pub struct DeliveryRatchetState {
@@ -53,6 +90,7 @@ pub struct DeliveryRatchetState {
     control: RatchetControlState,
     ring_path: PathBuf,
     control_path: PathBuf,
+    ring_file: RingFile,
     ring_file_trusted: bool,
     control_file_trusted: bool,
 }
@@ -75,6 +113,25 @@ impl DeliveryRatchetState {
         control_path: PathBuf,
         wall_now: u64,
     ) -> Result<Self, DeliveryRatchetError> {
+        Self::load_or_initialize_with(
+            identity,
+            destination_hash,
+            ring_path,
+            control_path,
+            wall_now,
+            RingFile::default(),
+        )
+    }
+
+    /// [`Self::load_or_initialize`], with the ring kept through `ring_file`.
+    pub fn load_or_initialize_with(
+        identity: &Identity,
+        destination_hash: [u8; 16],
+        ring_path: PathBuf,
+        control_path: PathBuf,
+        wall_now: u64,
+        ring_file: RingFile,
+    ) -> Result<Self, DeliveryRatchetError> {
         let mut destination = Destination::new(
             Some(identity),
             Direction::In,
@@ -88,12 +145,12 @@ impl DeliveryRatchetState {
 
         let ring_existed = ring_path.exists();
         let (mut ring, ring_file_trusted) = if ring_existed {
-            match RatchetRing::load_verified(&ring_path, identity) {
+            match ring_file.load(&ring_path, identity) {
                 Ok(loaded) => {
                     let format = loaded.format();
                     let ring = loaded.into_ring();
                     if format == RatchetRingFormat::LegacyRust {
-                        match ring.save_verified_durable(&ring_path, identity) {
+                        match ring_file.save(&ring_path, &ring, identity) {
                             Ok(()) => tracing::info!(
                                 path = %ring_path.display(),
                                 "migrated legacy Rust ratchet ring to canonical format"
@@ -151,7 +208,7 @@ impl DeliveryRatchetState {
 
         if ring.is_empty() && ring_file_trusted && control_file_trusted {
             let prepared = ring.prepare_rotation_at(wall_now as f64);
-            match prepared.ring().save_verified_durable(&ring_path, identity) {
+            match ring_file.save(&ring_path, prepared.ring(), identity) {
                 Ok(()) => {
                     ring.commit_prepared_rotation(prepared);
                     control = control.with_rotation_at(wall_now);
@@ -182,6 +239,7 @@ impl DeliveryRatchetState {
             control,
             ring_path,
             control_path,
+            ring_file,
             ring_file_trusted,
             control_file_trusted,
         })
@@ -258,9 +316,9 @@ impl DeliveryRatchetState {
         let mut ratchet_public = self.ring.current_public_key();
         if rotation_due && self.ring_file_trusted {
             let prepared = self.ring.prepare_rotation_at(wall_now as f64);
-            match prepared
-                .ring()
-                .save_verified_durable(&self.ring_path, identity)
+            match self
+                .ring_file
+                .save(&self.ring_path, prepared.ring(), identity)
             {
                 Ok(()) => {
                     ratchet_public = Some(prepared.public_key());
@@ -314,7 +372,7 @@ impl DeliveryRatchetState {
     /// never overwritten by this operation.
     pub fn save(&self, identity: &Identity) {
         if self.ring_file_trusted
-            && let Err(error) = self.ring.save_verified_durable(&self.ring_path, identity)
+            && let Err(error) = self.ring_file.save(&self.ring_path, &self.ring, identity)
         {
             tracing::warn!(%error, "failed to save ratchet ring");
         }
@@ -336,7 +394,7 @@ impl DeliveryRatchetState {
                 "ratchet checkpoint contains untrusted state",
             ));
         }
-        self.ring.save_verified_durable(&self.ring_path, identity)?;
+        self.ring_file.save(&self.ring_path, &self.ring, identity)?;
         self.control
             .save_verified_durable(&self.control_path, identity)
     }
@@ -451,6 +509,63 @@ mod tests {
                 .private_keys()
                 .iter()
                 .any(|private| ratchet_public_bytes(private) == initial_public)
+        );
+    }
+
+    #[test]
+    fn a_ring_kept_another_way_is_never_written_plain() {
+        fn flip(bytes: &[u8]) -> Zeroizing<Vec<u8>> {
+            Zeroizing::new(bytes.iter().map(|byte| byte ^ 0xa5).collect())
+        }
+        let flipped = RingFile {
+            read: |path| std::fs::read(path).map(|bytes| flip(&bytes)),
+            write: |path, contents| std::fs::write(path, flip(contents)),
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let ring_path = dir.path().join("ring");
+        let identity = Identity::new();
+        let open = |wall_now| {
+            DeliveryRatchetState::load_or_initialize_with(
+                &identity,
+                Destination::hash_from_name_and_identity(DELIVERY_APP_NAME, Some(&identity.hash)),
+                ring_path.clone(),
+                dir.path().join("ring.control"),
+                wall_now,
+                flipped,
+            )
+            .unwrap()
+        };
+        let kept = |state: &DeliveryRatchetState| {
+            assert!(RatchetRing::load_verified(&ring_path, &identity).is_err());
+            let bytes = flip(&std::fs::read(&ring_path).unwrap());
+            let ring = RatchetRing::from_signed_bytes(&bytes, &identity)
+                .unwrap()
+                .into_ring();
+            assert_eq!(ring.private_keys(), state.ring.private_keys());
+        };
+
+        let mut state = open(100);
+        kept(&state);
+        let rotate_at = 100 + state.ring.ratchet_interval();
+        state
+            .create_announce(
+                &identity,
+                b"app",
+                rotate_at,
+                rotate_at as f64,
+                DeliveryAnnounceKind::Broadcast,
+                None,
+            )
+            .unwrap();
+        assert_eq!(state.ring.len(), 2);
+        kept(&state);
+        state.save(&identity);
+        kept(&state);
+        state.save_durable(&identity).unwrap();
+        kept(&state);
+        assert_eq!(
+            open(rotate_at).ring.private_keys(),
+            state.ring.private_keys()
         );
     }
 
